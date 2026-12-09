@@ -14,5 +14,15 @@
     "custom_action_param": {
       "profile": "Windowed16x9"
     }
+  },
+  "MaaPetit_NetworkReconnect": {
+    "recognition": "DirectHit",
+    "action": "Custom",
+    "custom_action": "maapetit.feature_settings",
+    "custom_action_param": {
+      "enabled": true,
+      "max_retries": 3,
+      "max_wait_seconds": 90
+    }
   }
 }

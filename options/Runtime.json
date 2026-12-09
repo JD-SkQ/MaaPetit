@@ -1,7 +1,8 @@
 {
   "global_option": [
     "FocusLostBehavior",
-    "GameDisplayProfile"
+    "GameDisplayProfile",
+    "NetworkReconnect"
   ],
   "setting": [
     {
@@ -9,7 +10,8 @@
       "label": "$setting.runtime_behavior.label",
       "option": [
         "FocusLostBehavior",
-        "GameDisplayProfile"
+        "GameDisplayProfile",
+        "NetworkReconnect"
       ],
       "default_expand": true
     }
@@ -85,6 +87,74 @@
           }
         }
       ]
+    },
+    "NetworkReconnect": {
+      "type": "switch",
+      "label": "$option.NetworkReconnect.label",
+      "description": "$option.NetworkReconnect.description",
+      "default_case": "Yes",
+      "cases": [
+        {
+          "name": "Yes",
+          "label": "$option.common.on_recommended",
+          "option": [
+            "NetworkReconnectLimits"
+          ],
+          "pipeline_override": {
+            "MaaPetit_NetworkReconnect": {
+              "custom_action_param": {
+                "enabled": true
+              }
+            }
+          }
+        },
+        {
+          "name": "No",
+          "label": "$option.common.off",
+          "pipeline_override": {
+            "MaaPetit_NetworkReconnect": {
+              "custom_action_param": {
+                "enabled": false
+              }
+            }
+          }
+        }
+      ]
+    },
+    "NetworkReconnectLimits": {
+      "type": "input",
+      "label": "$option.NetworkReconnectLimits.label",
+      "description": "$option.NetworkReconnectLimits.description",
+      "inputs": [
+        {
+          "name": "max_retries",
+          "label": "$option.NetworkReconnectLimits.input.max_retries.label",
+          "description": "$option.NetworkReconnectLimits.input.max_retries.description",
+          "default": "3",
+          "placeholder": "3",
+          "pipeline_type": "int",
+          "verify": "^(?:[1-9]|1[0-9]|20)$",
+          "pattern_msg": "$option.NetworkReconnectLimits.input.max_retries.pattern_msg"
+        },
+        {
+          "name": "max_wait_seconds",
+          "label": "$option.NetworkReconnectLimits.input.max_wait_seconds.label",
+          "description": "$option.NetworkReconnectLimits.input.max_wait_seconds.description",
+          "default": "90",
+          "placeholder": "90",
+          "pipeline_type": "int",
+          "verify": "^(?:[1-9][0-9]|[1-5][0-9]{2}|600)$",
+          "pattern_msg": "$option.NetworkReconnectLimits.input.max_wait_seconds.pattern_msg"
+        }
+      ],
+      "pipeline_override": {
+        "MaaPetit_NetworkReconnect": {
+          "custom_action_param": {
+            "max_retries": "{max_retries}",
+            "max_wait_seconds": "{max_wait_seconds}"
+          }
+        }
+      }
     }
   }
 }

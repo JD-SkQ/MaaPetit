@@ -3424,7 +3424,7 @@ def aim_and_cast_reticle(
                 # Only run OCR for zero-stamina toast when reticle failed to appear
                 # (keeps the active aiming loop running at ~10-12 FPS instead of ~1.8 FPS).
                 if missing_ret_streak == 2:
-                    if runtime.find_text(NO_STAMINA_KEYWORDS, roi=CENTER_TOAST_ROI, frame=frame) is not None:
+                    if runtime.find_text(NO_STAMINA_KEYWORDS, roi=CENTER_TOAST_ROI, frame=frame, ignore_case=True) is not None:
                         return AimResult("stamina", frame, None)
                 max_missing = 6 if strict else 3
                 if missing_ret_streak >= max_missing:

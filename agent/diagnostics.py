@@ -36,13 +36,16 @@ def diagnostic_image(frame, *, roi=None, full_frame=True):
         policy = image_policy()
         rw, rh = policy["reference_size"]
         x, y, w, h = policy["uid_roi"]
-        # Scale with the shorter reference axis so tall-window captures (1280x5120)
-        # mask only the bottom-left UID instead of a 142 px full-width bottom band.
-        scale = min(width / rw, height / rh)
-        left = round(x * scale)
-        top = max(0, height - round((rh - y) * scale))
-        right = min(width, round((x + w) * scale))
-        bottom = min(height, height - round((rh - (y + h)) * scale))
+        # Anchor the UID box to the bottom-right and preserve its aspect ratio.
+        numerator, denominator = (width, rw) if width * rh <= height * rw else (height, rh)
+
+        def scaled(value):
+            return (value * numerator + denominator // 2) // denominator
+
+        right = min(width, max(0, width - scaled(rw - (x + w))))
+        bottom = min(height, max(0, height - scaled(rh - (y + h))))
+        left = max(0, right - scaled(w))
+        top = max(0, bottom - scaled(h))
         image[top:bottom, left:right] = 0
         masked = [left, top, right - left, bottom - top]
     if roi is not None:

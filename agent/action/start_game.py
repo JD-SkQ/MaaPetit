@@ -19,6 +19,7 @@ from client_config import parse_custom_param
 from daily.runtime import Runtime
 from game_view import GameFrameSizeError, require_game_frame
 from navigation.models import GameWindowClosed
+from network_recovery import NetworkReconnectGuard
 from registration import agent_action
 from task_control import TaskStopped, active_session, task_time as time
 
@@ -39,7 +40,22 @@ ENTER_KEYWORDS = ("进入游戏", "点击进入")
 RESTART_KEYWORDS = ("重新启动", "重启游戏", "需要重启", "请重启")
 UPDATE_KEYWORDS = ("发现新版本", "资源更新", "需要更新", "下载更新", "更新资源")
 CONFIRM_KEYWORDS = ("确认", "确定", "立即更新", "开始下载", "重启")
-CONTINUE_KEYWORDS = ("点击屏幕继续", "点击空白处继续", "点击任意位置继续", "点击继续", "跳过")
+CONTINUE_KEYWORDS = (
+    "点击任意处领取奖励",
+    "点击任意位置领取奖励",
+    "点击任意区域领取奖励",
+    "点击空白处领取奖励",
+    "点击屏幕领取奖励",
+    "点击任意处领取",
+    "点击空白处领取",
+    "点击屏幕领取",
+    "点击屏幕继续",
+    "点击空白处继续",
+    "点击任意位置继续",
+    "点击任意处继续",
+    "点击继续",
+    "跳过",
+)
 
 
 def _is_in_game_ready(runtime: Runtime, frame) -> bool:
@@ -106,6 +122,7 @@ class StartGameAction(CustomAction):
         allow_restart = bool(options.get("allow_restart", False))
         # Keep foreground during title-screen clicks; startup pauses cleanly when unfocused.
         runtime = Runtime(context, allow_background=False)
+        network_guard = NetworkReconnectGuard.from_context(context, params=options)
 
         try:
             started = time.monotonic()
@@ -133,6 +150,26 @@ class StartGameAction(CustomAction):
                 if frame is None:
                     time.sleep(1.0)
                     continue
+
+                # 0. In-game network disconnect / fluctuation modal guard.
+                remaining_s = max(1.0, deadline - time.monotonic())
+                net_res = network_guard.check_and_recover(
+                    runtime,
+                    frame,
+                    require_visual_hint=True,
+                    max_wait_override=remaining_s,
+                    handback_on_update=True,
+                )
+                if net_res.fatal:
+                    context.tasker.post_stop()
+                    return False
+                if net_res.status == "stopped":
+                    return False
+                if net_res.recovered:
+                    runtime.log("已进入《星布谷地》游戏主页。")
+                    return True
+                if net_res.status == "handback" and net_res.frame is not None:
+                    frame = net_res.frame
 
                 # 1. Already inside the 3D world / playable HUD -> done!
                 if _is_in_game_ready(runtime, frame):
@@ -219,6 +256,25 @@ class StartGameAction(CustomAction):
                         last_action_at = time.monotonic()
                     else:
                         time.sleep(1.5)
+                    continue
+
+                # 4.5 Fallback OCR check for network disconnect dialogs if visual layout differed.
+                net_ocr = network_guard.check_and_recover(
+                    runtime,
+                    frame,
+                    force_ocr=True,
+                    max_wait_override=max(1.0, deadline - time.monotonic()),
+                    handback_on_update=True,
+                )
+                if net_ocr.fatal:
+                    context.tasker.post_stop()
+                    return False
+                if net_ocr.status == "stopped":
+                    return False
+                if net_ocr.recovered:
+                    runtime.log("已进入《星布谷地》游戏主页。")
+                    return True
+                if net_ocr.status == "handback":
                     continue
 
                 # 5. Post-entry continue/skip overlays (only after clicking 进入游戏).

@@ -440,22 +440,25 @@ class Runtime:
         frame=None,
         exact: bool = False,
         regex: bool = False,
+        ignore_case: bool = False,
     ) -> OCRHit | None:
         pattern_list = [patterns] if isinstance(patterns, str) else list(patterns)
         if not pattern_list:
             return None
         hits = self.ocr(roi=roi, frame=frame)
+        flags = re.IGNORECASE if ignore_case else 0
         for pattern in pattern_list:
+            if ignore_case and not regex:
+                pattern = pattern.casefold()
             for hit in hits:
                 if regex:
-                    if re.search(pattern, hit.text):
+                    if re.search(pattern, hit.text, flags=flags):
                         return hit
-                elif exact:
-                    if hit.text == pattern:
-                        return hit
-                else:
-                    if pattern in hit.text:
-                        return hit
+                    continue
+                text = hit.text.casefold() if ignore_case else hit.text
+                matches = text == pattern if exact else pattern in text
+                if matches:
+                    return hit
         return None
 
     def click_text(

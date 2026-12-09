@@ -48,6 +48,7 @@ from daily.exploration import DialogueDetector
 from daily.runtime import Runtime
 from game_view import DisplayProfile
 from fishing_stats import FishingSessionTracker
+from network_recovery import NetworkReconnectGuard
 from fishing_stop import (
     FishingStopController,
     format_stop_reason_tag,
@@ -63,13 +64,14 @@ from fishing_vision import (
     MAX_EAT_ATTEMPTS,
     NO_STAMINA_KEYWORDS,
     REJECT_CAST_KEYWORDS,
-    detect_friend_summary_popup,
     dismiss_fishing_blocking_popup,
+    has_fishing_social_popup,
     ensure_fishing_rod_equipped,
     extract_catch_name,
     format_harvest_summary,
     inspect_catch_toast_rarity,
     is_cast_line_active,
+    is_idle_hud,
     is_line_snap_after_reel,
     make_idle_hud_ready_fn,
     make_pre_eat_ready_fn,
@@ -167,7 +169,7 @@ class FishingAction(CustomAction):
             return (False, False, exhausted_recoveries)
         next_recoveries = exhausted_recoveries + 1
         toast_chk = (
-            (lambda f: runtime.find_text(NO_STAMINA_KEYWORDS, roi=CENTER_TOAST_ROI, frame=f) is not None)
+            (lambda f: runtime.find_text(NO_STAMINA_KEYWORDS, roi=CENTER_TOAST_ROI, frame=f, ignore_case=True) is not None)
             if callable(getattr(runtime, "find_text", None))
             else None
         )
@@ -246,6 +248,8 @@ class FishingAction(CustomAction):
         exhausted_recoveries = 0
         startup_sampled = False
         stop_reason = ""
+        network_error_reason = ""
+        network_guard = NetworkReconnectGuard.from_context(getattr(runtime, "context", context), params=params)
         harvest_counts: Counter[str] = Counter()
         stats_tracker = FishingSessionTracker(
             "spot",
@@ -284,7 +288,28 @@ class FishingAction(CustomAction):
                     break
 
                 pre_frame = runtime.capture()
-                if runtime.find_text(BAG_FULL_KEYWORDS, roi=CENTER_TOAST_ROI, frame=pre_frame) is not None:
+                pre_net = network_guard.check_and_recover(
+                    runtime,
+                    pre_frame,
+                    fishing_vision=vision,
+                    adapter=adapter,
+                    require_visual_hint=True,
+                    dismiss_overlay_fn=lambda img: bool(dismiss_fishing_blocking_popup(runtime, img)[0]),
+                )
+                if pre_net.fatal:
+                    network_error_reason = pre_net.message
+                    stop_reason = pre_net.message
+                    break
+                if pre_net.status == "stopped" or runtime.stopped:
+                    stop_reason = "手动停止"
+                    return False
+                if pre_net.recovered:
+                    if vision.tool_tab_ready:
+                        if not ensure_fishing_rod_equipped(runtime, adapter, vision):
+                            return False
+                    continue
+
+                if runtime.find_text(BAG_FULL_KEYWORDS, roi=CENTER_TOAST_ROI, frame=pre_frame, ignore_case=True) is not None:
                     stop_reason = "背包已满或钓具异常"
                     runtime.log("检测到背包已满或钓具状态提示，自动钓鱼安全停止。")
                     break
@@ -301,11 +326,11 @@ class FishingAction(CustomAction):
                 # Clear daily-reset monthly card / item-reward / friend-summary / overeat modals blocking the HUD.
                 if (
                     (
-                        vision.tool_tab_ready
-                        and not vision.is_tool_visible(pre_frame)
-                        and not vision.is_fishing_rod_active(pre_frame)
+                        (vision.tool_tab_ready or vision.rod_action_ready)
+                        and not is_idle_hud(vision, pre_frame)
+                        and not is_cast_line_active(vision, pre_frame)
                     )
-                    or detect_friend_summary_popup(pre_frame) is not None
+                    or has_fishing_social_popup(pre_frame)
                 ):
                     cleared, refreshed = dismiss_fishing_blocking_popup(runtime, pre_frame)
                     if cleared and refreshed is not None:
@@ -418,7 +443,7 @@ class FishingAction(CustomAction):
                     runtime.log(f"已满足自定义停止条件（{reached_reason}），定点自动钓鱼安全收尾。")
                     break
                 if already_cast:
-                    if runtime.find_text(NO_STAMINA_KEYWORDS, roi=CENTER_TOAST_ROI, frame=pre_frame) is not None:
+                    if runtime.find_text(NO_STAMINA_KEYWORDS, roi=CENTER_TOAST_ROI, frame=pre_frame, ignore_case=True) is not None:
                         cont, ate_ok, exhausted_recoveries = self._try_fallback_eat(
                             runtime,
                             food_vision,
@@ -539,7 +564,7 @@ class FishingAction(CustomAction):
                         check_frame = runtime.capture()
                         if vision.tool_tab_ready and not vision.is_tool_visible(check_frame):
                             # On 0 hunger, Tab briefly hides during the exhausted shake while a center toast pops up.
-                            if runtime.find_text(NO_STAMINA_KEYWORDS, roi=CENTER_TOAST_ROI, frame=check_frame) is not None:
+                            if runtime.find_text(NO_STAMINA_KEYWORDS, roi=CENTER_TOAST_ROI, frame=check_frame, ignore_case=True) is not None:
                                 exhausted_toast = True
                             else:
                                 cast_confirmed = True
@@ -550,7 +575,7 @@ class FishingAction(CustomAction):
 
                     if not exhausted_toast and not cast_confirmed:
                         check_frame = runtime.capture()
-                        if runtime.find_text(NO_STAMINA_KEYWORDS, roi=CENTER_TOAST_ROI, frame=check_frame) is not None:
+                        if runtime.find_text(NO_STAMINA_KEYWORDS, roi=CENTER_TOAST_ROI, frame=check_frame, ignore_case=True) is not None:
                             exhausted_toast = True
 
                     if exhausted_toast:
@@ -573,7 +598,7 @@ class FishingAction(CustomAction):
                         continue
 
                     if not cast_confirmed:
-                        if runtime.find_text(REJECT_CAST_KEYWORDS, roi=CENTER_TOAST_ROI, frame=check_frame) is not None:
+                        if runtime.find_text(REJECT_CAST_KEYWORDS, roi=CENTER_TOAST_ROI, frame=check_frame, ignore_case=True) is not None:
                             runtime.log("当前位置离水面太远或无法抛竿，请靠近水边面向水面后再试。")
                             break
                         _flush_cast_samples("cast_unconfirmed")
@@ -594,7 +619,10 @@ class FishingAction(CustomAction):
                 cancelled_by_stamina = False
                 duration_expired_waiting = False
                 tab_return_streak = 0
+                occluded_hud_streak = 0
                 last_popup_check_at = bite_start
+                last_net_check_at = bite_start
+                bite_net_status = ""
                 frame = pre_frame
 
                 while task_time.monotonic() < bite_deadline and not runtime.stopped:
@@ -603,6 +631,28 @@ class FishingAction(CustomAction):
                         break
                     frame = runtime.capture()
                     now_b = task_time.monotonic()
+
+                    if (now_b - last_net_check_at) >= 1.0:
+                        last_net_check_at = now_b
+                        bite_net = network_guard.check_and_recover(
+                            runtime,
+                            frame,
+                            fishing_vision=vision,
+                            adapter=adapter,
+                            require_visual_hint=True,
+                            dismiss_overlay_fn=lambda img: bool(dismiss_fishing_blocking_popup(runtime, img)[0]),
+                        )
+                        if bite_net.fatal:
+                            network_error_reason = bite_net.message
+                            stop_reason = bite_net.message
+                            bite_net_status = "failed"
+                            break
+                        if bite_net.status == "stopped":
+                            bite_net_status = "stopped"
+                            break
+                        if bite_net.recovered:
+                            bite_net_status = "recovered"
+                            break
 
                     hit = vision.detect_bite(frame)
                     if hit is not None:
@@ -615,10 +665,23 @@ class FishingAction(CustomAction):
 
                     if (now_b - last_popup_check_at) >= 1.2:
                         last_popup_check_at = now_b
-                        if detect_friend_summary_popup(frame) is not None:
+                        friend_hit = has_fishing_social_popup(frame)
+                        rod_occluded = False
+                        if (
+                            not friend_hit
+                            and getattr(vision, "rod_action_ready", False)
+                            and not is_idle_hud(vision, frame)
+                            and not is_cast_line_active(vision, frame)
+                        ):
+                            occluded_hud_streak += 1
+                            rod_occluded = occluded_hud_streak >= 2
+                        else:
+                            occluded_hud_streak = 0
+                        if friend_hit or rod_occluded:
                             cleared, after_pop = dismiss_fishing_blocking_popup(runtime, frame)
                             if cleared:
                                 tab_return_streak = 0
+                                occluded_hud_streak = 0
                                 if after_pop is not None:
                                     frame = after_pop
                                 continue
@@ -628,10 +691,39 @@ class FishingAction(CustomAction):
                         if vision.is_tool_visible(frame):
                             tab_return_streak += 1
                             if tab_return_streak >= 3:
+                                tab_net = network_guard.check_and_recover(
+                                    runtime,
+                                    frame,
+                                    fishing_vision=vision,
+                                    adapter=adapter,
+                                    require_visual_hint=True,
+                                    dismiss_overlay_fn=lambda img: bool(dismiss_fishing_blocking_popup(runtime, img)[0]),
+                                )
+                                if tab_net.fatal:
+                                    network_error_reason = tab_net.message
+                                    stop_reason = tab_net.message
+                                    bite_net_status = "failed"
+                                    break
+                                if tab_net.status == "stopped":
+                                    bite_net_status = "stopped"
+                                    break
+                                if tab_net.recovered:
+                                    bite_net_status = "recovered"
+                                    break
+                                if (
+                                    getattr(vision, "rod_action_ready", False)
+                                    and callable(getattr(vision, "is_fishing_rod_equipped", None))
+                                    and not vision.is_fishing_rod_equipped(frame)
+                                ):
+                                    cleared_tab, _ = dismiss_fishing_blocking_popup(runtime, frame)
+                                    if cleared_tab:
+                                        tab_return_streak = 0
+                                        occluded_hud_streak = 0
+                                        continue
                                 cast_cancelled = True
                                 if (
                                     self._is_zero_hunger(food_vision, frame)
-                                    or runtime.find_text(NO_STAMINA_KEYWORDS, roi=CENTER_TOAST_ROI, frame=frame) is not None
+                                    or runtime.find_text(NO_STAMINA_KEYWORDS, roi=CENTER_TOAST_ROI, frame=frame, ignore_case=True) is not None
                                 ):
                                     cancelled_by_stamina = True
                                 break
@@ -640,8 +732,17 @@ class FishingAction(CustomAction):
 
                     runtime.sleep(0.06)
 
-                if runtime.stopped:
+                if runtime.stopped or bite_net_status == "stopped":
                     return False
+
+                if bite_net_status == "failed":
+                    break
+
+                if bite_net_status == "recovered":
+                    if vision.tool_tab_ready:
+                        if not ensure_fishing_rod_equipped(runtime, adapter, vision):
+                            return False
+                    continue
 
                 if cast_cancelled:
                     if duration_expired_waiting or stop_ctrl.is_duration_reached():
@@ -701,6 +802,26 @@ class FishingAction(CustomAction):
                         f"第 {idx} 竿检测到咬钩图标（scale={bite_hit.scale:.2f}, cc={bite_hit.cc_score:.2f}, sq={bite_hit.sq_score:.2f}），按住左键收线。",
                         detail=True,
                     )
+                    def _check_spot_reel_network(img):
+                        nonlocal network_error_reason, stop_reason
+                        reel_net = network_guard.check_and_recover(
+                            runtime,
+                            img,
+                            fishing_vision=vision,
+                            adapter=adapter,
+                            require_visual_hint=True,
+                            dismiss_overlay_fn=lambda f: bool(dismiss_fishing_blocking_popup(runtime, f)[0]),
+                        )
+                        if reel_net.fatal:
+                            network_error_reason = reel_net.message
+                            stop_reason = reel_net.message
+                            return "failed"
+                        if reel_net.recovered:
+                            return "recovered"
+                        if reel_net.status == "stopped":
+                            return "stopped"
+                        return None
+
                     reel_result = run_reel_loop(
                         adapter,
                         vision,
@@ -719,6 +840,7 @@ class FishingAction(CustomAction):
                         dismiss_blocking_popup=lambda img: bool(
                             dismiss_fishing_blocking_popup(runtime, img)[0]
                         ),
+                        check_network_disconnect=_check_spot_reel_network,
                     )
                     reel_outcome = reel_result.outcome
                     red_pauses = reel_result.red_events
@@ -730,6 +852,13 @@ class FishingAction(CustomAction):
                 if runtime.stopped or reel_outcome == "stopped":
                     stop_reason = "手动停止"
                     return False
+                if reel_outcome == "network_failed":
+                    break
+                if reel_outcome == "network_recovered":
+                    if vision.tool_tab_ready:
+                        if not ensure_fishing_rod_equipped(runtime, adapter, vision):
+                            return False
+                    continue
 
                 cast_is_gold = bool(cast_aim_res is not None and getattr(cast_aim_res, "target_is_gold", False))
                 catch_rarity, catch_badge_bgr = inspect_catch_toast_rarity(toast_catch_frames)
@@ -851,8 +980,12 @@ class FishingAction(CustomAction):
         finally:
             adapter.release()
             stats_tracker.finish(
-                status="stopped" if (runtime.stopped or stop_reason == "手动停止") else "completed",
-                stop_reason=stop_reason or ("手动停止" if runtime.stopped else ""),
+                status=(
+                    "stopped"
+                    if (runtime.stopped or stop_reason == "手动停止")
+                    else ("interrupted" if network_error_reason else "completed")
+                ),
+                stop_reason=network_error_reason or stop_reason or ("手动停止" if runtime.stopped else ""),
                 casts=casts,
                 catches=catches,
                 gold_catches=gold_catches,
@@ -885,6 +1018,9 @@ class FishingAction(CustomAction):
             )
             if runtime.stopped and casts > 0:
                 runtime.log(_summary("已停止"), after_stop=True)
+
+        if network_error_reason:
+            return False
 
         runtime.log(_summary("结束"))
         return True

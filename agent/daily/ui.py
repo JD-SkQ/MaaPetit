@@ -12,11 +12,18 @@ CANCEL_KEYWORDS = ("取消", "继续游戏", "返回")
 POPUP_DISMISS_KEYWORDS = (
     "点击任意处领取奖励",
     "点击任意位置领取奖励",
+    "点击任意区域领取奖励",
+    "点击空白处领取奖励",
+    "点击屏幕领取奖励",
     "点击任意处领取",
+    "点击任意位置领取",
+    "点击任意区域领取",
+    "点击空白处领取",
     "点击屏幕领取",
     "点击空白处继续",
     "点击任意位置继续",
     "点击任意处继续",
+    "点击任意区域继续",
     "点击屏幕继续",
     "点击继续",
     "我知道了",
@@ -60,6 +67,9 @@ class GameUI:
         return len(matched_apps) >= 3
 
     def _dismiss_exit_dialog(self, hits: Sequence[OCRHit]) -> bool:
+        joined = "".join(hit.text for hit in hits)
+        if any(kw in joined for kw in ("重新连接", "网络异常", "网络波动", "请重新登录")):
+            return False
         if any(any(kw in hit.text for kw in EXIT_DIALOG_KEYWORDS) for hit in hits):
             for kw in CANCEL_KEYWORDS:
                 for hit in hits:
@@ -89,16 +99,23 @@ class GameUI:
                 for hit in hits:
                     if kw in hit.text:
                         # Avoid clicking makeup sign-in or destructive buttons.
-                        if any(danger in hit.text for danger in ("补签", "购买", "充值", "退出")):
+                        if any(danger in hit.text for danger in ("补签", "购买", "充值", "支付", "续费", "退出")):
                             continue
                         if kw in (
                             "点击任意处领取奖励",
                             "点击任意位置领取奖励",
+                            "点击任意区域领取奖励",
+                            "点击空白处领取奖励",
+                            "点击屏幕领取奖励",
                             "点击任意处领取",
+                            "点击任意位置领取",
+                            "点击任意区域领取",
+                            "点击空白处领取",
                             "点击屏幕领取",
                             "点击空白处继续",
                             "点击任意位置继续",
                             "点击任意处继续",
+                            "点击任意区域继续",
                             "点击屏幕继续",
                             "点击继续",
                         ):

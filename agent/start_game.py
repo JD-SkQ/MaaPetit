@@ -431,12 +431,14 @@ def prepare_game(timeout, record):
     from maa.tasker import Tasker
     from client_config import mxu_config
     from game_view import DISPLAY_PROFILE_NODE, DisplayProfile
+    from network_recovery import NETWORK_RECONNECT_NODE, network_reconnect_override_from_mxu_config
     from registration import local_registration
 
     config = mxu_config(ROOT) or {}
     option = (config.get("globalOptionValues") or {}).get("GameDisplayProfile") or {}
     profile = (DisplayProfile.FULLSCREEN if option.get("caseName") == DisplayProfile.FULLSCREEN
                else DisplayProfile.WINDOWED)
+    reconnect_param = network_reconnect_override_from_mxu_config(config)
 
     Library.open(ROOT / "maafw")
     Tasker.set_log_dir(str(ROOT / "logs/startup/framework"))
@@ -494,6 +496,7 @@ def prepare_game(timeout, record):
         try:
             result = tasker.post_task("MaaPetit_StartGame", {
                 DISPLAY_PROFILE_NODE: {"custom_action_param": {"profile": profile}},
+                NETWORK_RECONNECT_NODE: {"custom_action_param": reconnect_param},
                 "MaaPetit_StartGame": {"custom_action_param": {
                     "timeout": min(900, int(remaining)), "bootstrap": True,
                     "allow_restart": restarts < 3,

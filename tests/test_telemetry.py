@@ -8,11 +8,39 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
+import numpy as np
+
 AGENT_DIR = Path(__file__).resolve().parents[1] / "agent"
 if str(AGENT_DIR) not in sys.path:
     sys.path.insert(0, str(AGENT_DIR))
 
 import telemetry as tm  # noqa: E402
+from diagnostics import diagnostic_image  # noqa: E402
+
+
+class TestDiagnosticUidMask(unittest.TestCase):
+    def test_full_frame_masks_only_the_bottom_right_corner(self) -> None:
+        for width, height, expected in (
+            (1280, 720, [1140, 700, 140, 20]),
+            (1280, 800, [1140, 780, 140, 20]),
+            (1920, 1200, [1710, 1170, 210, 30]),
+            (2560, 1080, [2350, 1050, 210, 30]),
+            (1280, 5120, [1140, 5100, 140, 20]),
+        ):
+            with self.subTest(width=width, height=height):
+                frame = np.full((height, width, 3), 255, dtype=np.uint8)
+                image, box = diagnostic_image(frame)
+                self.assertEqual(box, expected)
+                x, y, w, h = expected
+                self.assertTrue((image[y:y+h, x:x+w] == 0).all())
+                self.assertEqual(np.count_nonzero(image == 0), w * h * 3)
+                self.assertTrue((frame == 255).all())
+
+    def test_small_crop_skips_uid_mask(self) -> None:
+        card = np.full((80, 160, 3), 255, dtype=np.uint8)
+        image, box = diagnostic_image(card, full_frame=False)
+        self.assertIsNone(box)
+        np.testing.assert_array_equal(image, card)
 
 
 class TestStructuredTelemetry(unittest.TestCase):

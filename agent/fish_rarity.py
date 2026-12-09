@@ -12,6 +12,9 @@ fallback so new patches work seamlessly.
 """
 from __future__ import annotations
 
+import re
+import unicodedata
+
 RARE_TIERS = ("gold", "purple")
 
 GOLD_FISH_NAMES: frozenset[str] = frozenset(
@@ -223,6 +226,163 @@ ALL_KNOWN_FISH_NAMES: frozenset[str] = (
     GOLD_FISH_NAMES | PURPLE_FISH_NAMES | NORMAL_FISH_NAMES | EXTRA_FISH_NAMES
 )
 
+# English in-game labels mapped to the existing ledger keys. Sources checked in Dec 2026.
+# https://gamenavi.net/zh/petit-planet/tools/creature-finder/
+# https://gamewith.ai/petitplanet/en/creatures/fish
+# https://wiki.biligame.com/xbgd/%E9%B1%BC%E7%B1%BB
+ENGLISH_FISH_ALIASES: dict[str, str] = {
+    "alligator gar": "鳄雀鳝",
+    "anchovy": "鳀鱼",
+    "arapaima": "巨骨舌鱼",
+    "argus snakehead": "黑鱼",
+    "barred spinefoot": "双带狐狸鱼",
+    "bay salmon": "鲑鱼",
+    "black carp": "青鱼",
+    "black saddled coral grouper": "皇帝星斑",
+    "black tilapia": "罗非鱼",
+    "blackfin pearlfish": "黑珍珠鱂",
+    "blackspot tuskfish": "青衣鱼",
+    "blackspotted pike": "黑斑狗鱼",
+    "blue blanquillo": "黑带软棘鱼",
+    "blue neon cichlid": "蓝翼蓝珍珠",
+    "blue tang": "蓝刺尾鱼",
+    "blue trim parrotfish": "青点鹦嘴鱼",
+    "bluecheek butterflyfish": "黄金蝶鱼",
+    "bluefin tuna": "黑鲔",
+    "bluegill": "太阳鱼",
+    "bluelined angelfish": "蓝带荷包鱼",
+    "bluespotted ribbontail ray": "蓝斑条尾魟",
+    "brown marbled grouper": "老虎斑",
+    "burtons mouthbrooder": "伯氏妊丽鱼",
+    "calico koi": "三色锦鲤",
+    "canary wrasse": "黄身海猪鱼",
+    "cherry salmon": "樱鳟",
+    "chum salmon": "大马哈鱼",
+    "clownfish": "小丑鱼",
+    "cod": "鳕鱼",
+    "dwarf snakehead": "彩虹雷龙",
+    "eel loach": "蛇仔鱼",
+    "electric yellow cichlid": "淡黑镊丽鱼",
+    "emperor angelfish": "主刺盖鱼",
+    "fairy basslet": "香拟花鮨",
+    "fire eel": "红纹刺鳅",
+    "four line wrasse": "四线拉隆鱼",
+    "giant bluefin tuna": "蓝鳍金枪鱼",
+    "giant freshwater stingray": "多鳞沙粒魟",
+    "giant snakehead": "小盾鳢",
+    "gold leopard dojo loach": "糖果斑点鳅",
+    "golden pinecone fish": "松毬鱼",
+    "golden puffer": "金球鲀",
+    "golden rainbow trout": "金鳟",
+    "golden threadfin bream": "红衫鱼",
+    "golden wonder killifish": "黄金鳉",
+    "goldfish": "鲫鱼",
+    "grass carp": "草鱼",
+    "gray angelfish": "弓纹刺盖鱼",
+    "half and half chromis": "半光密光鳃鱼",
+    "hooksnout carp": "马口鱼",
+    "hummingbird tetra": "七彩水晶旗",
+    "kaluga": "鳇鱼",
+    "king salmon": "帝王鲑",
+    "large yellow croaker": "大黄鱼",
+    "largetooth flounder": "大牙斑鲆",
+    "leatherjacket fish": "革鲹",
+    "leopard coral grouper": "东星斑",
+    "leopard flounder": "狮鲆",
+    "leopard whipray": "豹纹魟",
+    "lights bitterling": "彩石鳑鲏",
+    "longtail butterfly ray": "花尾燕魟",
+    "lyretail killifish": "雪丽旗鳉",
+    "milkfish": "遮目鱼",
+    "mint tetra": "薄荷炫彩灯鱼",
+    "moonfish": "月亮鱼",
+    "mosquitofish": "食蚊鱼",
+    "neon tetra": "红绿灯鱼",
+    "noodlefish": "银鱼",
+    "obscure pufferfish": "暗纹东方鲀",
+    "obscure snakehead": "暗雷龙",
+    "ocean sunfish": "翻车鲀",
+    "orange blotched pacu": "暴君银板",
+    "orangeback fairy wrasse": "彩虹仙女龙鱼",
+    "orangeside triggerfish": "真多棘鳞鲀",
+    "ornate angelfish": "美丽月蝶鱼",
+    "oscar": "地图鱼",
+    "peacock flounder": "孔雀鲆",
+    "peacock sole": "豹鳎",
+    "peppermint angelfish": "红薄荷神仙鱼",
+    "phoenix barb": "青竹鱼",
+    "pink square anthias": "花鮨",
+    "pinktail triggerfish": "角扳机鲀",
+    "piranha": "水虎鱼",
+    "pond smelt": "池沼公鱼",
+    "rainbow parrotfish": "虹彩鹦嘴鱼",
+    "rainbow shiner": "彩虹鱥",
+    "rainbow trout": "虹鳟",
+    "red breasted wrasse": "横带唇鱼",
+    "red garra": "淡红墨头鱼",
+    "red hind": "红点石斑鱼",
+    "red line torpedo barb": "一眉道人鱼",
+    "red spotted loach": "红钻吸鳅",
+    "red stingray": "赤魟",
+    "red striped perch": "红纹鳜",
+    "red tilapia": "彩虹鲷",
+    "redfin pickerel": "带纹狗鱼",
+    "redmoon snakehead": "红月雷龙",
+    "regal tang": "蓝唐王鱼",
+    "rice fish": "青鳉",
+    "river tonguesole": "费氏舌鳎",
+    "river trout": "亚东鲑",
+    "ropefish": "草绳恐龙鱼",
+    "rose danio": "玫瑰鿕",
+    "round ribbontail ray": "黑斑条尾魟",
+    "royal angelfish": "甲尻鱼",
+    "royal tetra": "电光毒药灯",
+    "sardine": "沙丁鱼",
+    "seagrass wrasse": "海草龙鱼",
+    "shadow bass": "阴影钝鲈",
+    "sharpbelly": "蓝刀鱼",
+    "sheepshead wrasse": "黄金突额隆头鱼",
+    "shiro utsuri koi": "写鲤",
+    "silver arowana": "银龙鱼",
+    "silver pacu": "闪光银板",
+    "silver pomfret": "银鲳",
+    "small yellow croaker": "小黄鱼",
+    "smallscale toothfish": "小鳞犬牙鱼",
+    "snowflake moray": "云纹蛇鳝",
+    "sockeye salmon": "红鲑",
+    "spaghetti eel": "大头蚓鳗",
+    "speckled peacock bass": "帝王三间鱼",
+    "spined loach": "花鳅",
+    "spiny hatchetfish": "烛光鱼",
+    "sweetfish": "香鱼",
+    "taimen": "哲罗鲑",
+    "target puffer": "斑腰单孔鲀",
+    "tiger puffer": "虎河鲀",
+    "turbot": "多宝鱼",
+    "unicorn sole": "角鳎",
+    "whiptail stingray": "鞭尾魟",
+    "white cloud minnow": "白云金丝鱼",
+    "whitespotted pike": "白斑狗鱼",
+    "whitetail dascyllus": "宅泥鱼",
+    "yellow boxfish": "箱鲀",
+    "yellow dappled koi": "鹿斑浅黄锦鲤",
+    "yellowback demoiselle": "金翅雀鲷",
+    "yellowfin seabream": "黄脚立",
+    "yellowfin tuna": "黄鳍金枪鱼",
+    "zebrafish": "翡翠斑马鱼",
+}
+
+
+_ENGLISH_WORD_RE = re.compile(r"[^\W_]+")
+_APOSTROPHE_TRANSLATION = str.maketrans("", "", "'’‘")
+
+
+def normalize_english_ocr_text(text: str) -> str:
+    """Fold case, whitespace and separators while keeping English word boundaries."""
+    folded = unicodedata.normalize("NFKC", text).casefold().translate(_APOSTROPHE_TRANSLATION)
+    return " ".join(_ENGLISH_WORD_RE.findall(folded))
+
+
 _TRAD_TO_SIMP = str.maketrans(
     {
         "魚": "鱼",
@@ -295,8 +455,11 @@ def normalize_fish_lookup_name(name: str | None) -> str:
     cleaned = str(name or "").strip()
     if not cleaned:
         return ""
-    if cleaned in GOLD_FISH_NAMES or cleaned in PURPLE_FISH_NAMES or cleaned in NORMAL_FISH_NAMES:
+    if cleaned in ALL_KNOWN_FISH_NAMES:
         return cleaned
+    english_name = ENGLISH_FISH_ALIASES.get(normalize_english_ocr_text(cleaned))
+    if english_name:
+        return english_name
     simplified = cleaned.translate(_TRAD_TO_SIMP)
     return _OCR_FISH_ALIASES.get(simplified, simplified)
 

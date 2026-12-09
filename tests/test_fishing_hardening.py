@@ -1129,11 +1129,11 @@ class TestManualStopSummary(unittest.TestCase):
         action._pitch_to_top_down = _pitch
         action._verify_fish_multi_angle = lambda *_a, **_kw: (fish, 0)
         action._finish_cast_and_reel = _finish
-        # Note: `_run_until_stopped` stubs `is_tool_visible` -> True, proving `detect_friend_summary_popup`
+        # Note: `_run_until_stopped` stubs `is_tool_visible` -> True, proving the social popup check
         # still intercepts and clears the modal even if backdrop-blurred Tab passes template threshold.
         self._run_until_stopped(
             cf_mod, action, {},
-            detect_friend_summary_popup=lambda _f: (1062, 123) if popup_state["active"] else None,
+            has_fishing_social_popup=lambda _f: popup_state["active"],
             dismiss_fishing_blocking_popup=_dismiss,
             segment_open_ocean=lambda *_a, **_kw: no_sea,
             segment_coastal_scene=lambda *_a, **_kw: (no_sea, no_sea),

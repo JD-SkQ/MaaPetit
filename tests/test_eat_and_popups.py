@@ -932,6 +932,175 @@ class TestMonthlyCardAndBlockingPopupRecovery(unittest.TestCase):
         self.assertEqual(outcome, "caught")
         self.assertEqual(observed, [True, False, False])
 
+    def test_monthly_card_classifier_handles_renewal_hint_and_blank_claim_variants(self) -> None:
+        from fishing_vision import BLOCKING_MODAL_ROI, BLOCKING_PROMPT_ROI
+
+        # Prompt ROI and Modal ROI must overlap vertically (no y=560..620 blind gap).
+        self.assertGreaterEqual(BLOCKING_MODAL_ROI[1] + BLOCKING_MODAL_ROI[3], BLOCKING_PROMPT_ROI[1])
+
+        # Renewal reminder alongside explicit daily-claim header/prompt must still be claimed.
+        self.assertEqual(
+            _matches_blocking_overlay_texts(["种星月卡每日福利", "剩余3天可前往续费", "点击空白处领取奖励"]),
+            "monthly_card",
+        )
+        self.assertEqual(
+            _matches_blocking_overlay_texts(["每日福利", "点击空白处领取"]),
+            "monthly_card",
+        )
+        # Shop purchase or bare renewal prompt without daily-claim cue must stay blocked.
+        self.assertIsNone(
+            _matches_blocking_overlay_texts(["种星月卡", "立即购买", "点击任意处领取奖励"])
+        )
+        self.assertIsNone(
+            _matches_blocking_overlay_texts(["种星月卡", "立即续费", "点击任意处继续"])
+        )
+
+    def test_dismiss_monthly_card_escalates_with_alt_click_when_first_click_swallowed(self) -> None:
+        calls: list[tuple[int, int, bool]] = []
+
+        class _AltClickRuntime:
+            stopped = False
+
+            def __init__(self, frames, ocr_map):
+                self._frames = list(frames)
+                self._ocr_map = ocr_map
+
+            def capture(self):
+                return self._frames.pop(0) if self._frames else "hud_rod"
+
+            def ocr(self, *, roi=None, frame=None):
+                del roi
+                return list(self._ocr_map.get(frame, ()))
+
+            def click(self, x: int, y: int, *, post_delay: float = 0.0, hold_alt: bool = False) -> bool:
+                del post_delay
+                calls.append((x, y, hold_alt))
+                return True
+
+            def log(self, text: str, *, detail: bool = False) -> None:
+                del text, detail
+
+        rt = _AltClickRuntime(
+            frames=["monthly_card", "reward", "hud_rod"],
+            ocr_map={
+                "monthly_card": [
+                    _FakeOCRHit("种星月卡每日福利", box=(480, 140, 320, 40)),
+                    _FakeOCRHit("点击空白处领取奖励", box=(520, 580, 240, 32)),
+                ],
+                "reward": [
+                    _FakeOCRHit("获得物品", box=(560, 180, 160, 36)),
+                    _FakeOCRHit("点击屏幕继续", box=(540, 650, 200, 30)),
+                ],
+                "hud_rod": [],
+            },
+        )
+        cleared, latest = dismiss_fishing_blocking_popup(rt, "monthly_card")
+        self.assertTrue(cleared)
+        self.assertEqual(latest, "hud_rod")
+        # Step 1: plain click at default bottom point (640, 675);
+        # Step 2: still on monthly_card -> escalate with hold_alt=True at matched prompt center (640, 596);
+        # Step 3: transitioned to reward_overlay -> resets attempt counter and clicks (640, 675) cleanly.
+        self.assertEqual(calls, [(640, 675, False), (640, 596, True), (640, 675, False)])
+
+    def test_dismiss_blocking_popup_rejects_recharge_body_even_when_prompt_matches(self) -> None:
+        import fishing_vision as fv_mod
+
+        calls: list[tuple[int, int]] = []
+        rt = SimpleNamespace(
+            stopped=False,
+            capture=lambda: "recharge_modal",
+            sleep=lambda _s: None,
+            log=lambda *_a, **_kw: None,
+            click=lambda x, y, **_kw: calls.append((int(x), int(y))),
+            ocr=lambda *, roi, frame: (
+                [SimpleNamespace(text="点击空白处继续", box=(500, 650, 280, 32))]
+                if roi == fv_mod.BLOCKING_PROMPT_ROI
+                else [SimpleNamespace(text="立即充值 30 元解锁特权", box=(480, 330, 320, 40))]
+                if roi == fv_mod.BLOCKING_MODAL_ROI
+                else []
+            ),
+        )
+        cleared, _ = dismiss_fishing_blocking_popup(rt, "recharge_modal")
+        self.assertFalse(cleared)
+        self.assertEqual(calls, [])
+
+    def test_bite_wait_dismisses_monthly_card_when_both_idle_and_active_rod_hud_occluded(self) -> None:
+        from collections import Counter
+        from unittest.mock import patch
+        import action.coastal_fishing as cf_mod
+
+        fake_frame = np.zeros((720, 1280, 3), dtype=np.uint8)
+        clock = {"t": 0.0}
+        dismiss_calls = {"n": 0}
+        # First 2 captures occur during cast confirmation; next 3 enter the bite-wait loop.
+        frames_left = ["cast_ok", "cast_ok", "cast_ok", "occluded_1", "occluded_2", "bite"]
+
+        class _FakeRuntime:
+            stopped = False
+
+            def capture(self):
+                return frames_left.pop(0) if frames_left else "bite"
+
+            def sleep(self, dt: float) -> None:
+                clock["t"] += max(0.0, float(dt))
+
+            def log(self, *_args, **_kwargs) -> None:
+                return None
+
+            def find_text(self, *_args, **_kwargs):
+                return None
+
+        class _FakeVision:
+            tool_tab_ready = True
+            rod_action_ready = True
+
+            def is_tool_visible(self, _frame) -> bool:
+                return False
+
+            def is_fishing_rod_equipped(self, _frame) -> bool:
+                return False
+
+            def is_fishing_rod_active(self, frame) -> bool:
+                return frame == "cast_ok"
+
+            def detect_bite(self, frame):
+                return SimpleNamespace(scale=1.0) if frame == "bite" else None
+
+        class _FakeDetector:
+            def detect(self, _frame):
+                return None
+
+        def _fake_dismiss(_rt, frame):
+            dismiss_calls["n"] += 1
+            self.assertEqual(frame, "occluded_2")
+            return (True, "bite")
+
+        action = cf_mod.CoastalFishingAction()
+        with (
+            patch.object(cf_mod.task_time, "monotonic", side_effect=lambda: (clock.__setitem__("t", clock["t"] + 1.3), clock["t"])[1]),
+            patch.object(cf_mod, "dismiss_fishing_blocking_popup", side_effect=_fake_dismiss),
+            patch.object(cf_mod, "has_fishing_social_popup", return_value=False),
+            patch.object(
+                cf_mod,
+                "run_reel_loop",
+                return_value=SimpleNamespace(outcome="caught", red_events=0, dialogue_frame=None, catch_toast_frames=(), toast_detected=False),
+            ),
+        ):
+            outcome, _ = action._finish_cast_and_reel(
+                _FakeRuntime(),
+                SimpleNamespace(),
+                _FakeVision(),
+                _FakeDetector(),
+                SimpleNamespace(),
+                bite_timeout=20.0,
+                reel_timeout=5.0,
+                record_harvest=False,
+                harvest_counts=Counter(),
+                cast_idx=1,
+            )
+        self.assertEqual(dismiss_calls["n"], 1)
+        self.assertEqual(outcome, "caught")
+
 
 if __name__ == "__main__":
     unittest.main()
