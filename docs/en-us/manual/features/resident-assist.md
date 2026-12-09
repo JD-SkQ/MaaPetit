@@ -26,12 +26,6 @@ When you are playing *Petit Planet* manually instead of running a task queue, sw
 | **Footprints Auto-Claim** | UI Auto-Claim | Disabled | Runs zero OCR during normal gameplay; when you open Loomi Footprints manually, flips through and claims completed *Permanent* milestones and *Daily* lap rewards, then leaves the page open |
 | **Encyclopedia Auto-Claim** | UI Auto-Claim | Disabled | Runs zero OCR during normal gameplay; when you open Encyclopedia manually, switches tabs marked with orange gift badges and claims completed rewards and milestones, then leaves the page open |
 
-### Rhythm Challenge audio recognition
-
-On supported Windows versions, the opening caption starts audio capture for the game process. The remember cue starts recording key sounds and their offsets. The dance cue starts playback using those same offsets. Sound templates A, B, and C map to `A`, `D`, and `W`. The ending cue stops capture.
-
-The default template directory is `%LOCALAPPDATA%\MaaPetit\rhythm_audio`. Set `MAAPETIT_RHYTHM_AUDIO_DIR` to use a different directory. Supply 16-bit PCM WAV files named `round.wav`, `action.wav`, `key_a.wav`, `key_b.wav`, `key_c.wav`, and `end.wav`. Use the pitch heard in the game for the remember cue (`round.wav`) and dance cue (`action.wav`). The optional `countdown_2.wav` helps restore a rest in charts with a shortened opening demonstration.
-
 ## Auto-Dialogue Choice Protection
 
 Configure how **Auto-Dialogue** treats right-side choice pills under **Settings -> Task Settings -> Game Keybinds & Dialogue Assist**:
