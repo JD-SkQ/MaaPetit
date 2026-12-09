@@ -1312,7 +1312,7 @@ export default {
       AssistRhythm: {
         label: '자동 리듬 챌린지',
         shortLabel: '리듬',
-        hint: '알라이 스테이지 리듬 챌린지에서 동작을 시각적으로 인식해 박자에 맞춰 A/W/D를 입력합니다',
+        hint: '알라이 스테이지 리듬 챌린지에서 박자에 맞춰 A/W/D를 입력합니다. 게임 오디오 인식을 지원합니다',
       },
       AssistCooking: {
         label: '요리 어시스트',

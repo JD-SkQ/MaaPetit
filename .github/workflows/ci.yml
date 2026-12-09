@@ -164,9 +164,9 @@ jobs:
       - name: Install pinned test vision dependencies
         shell: pwsh
         run: |
-          $req = Get-Content requirements.txt | Where-Object { $_ -match '^(numpy|opencv-python)==' }
+          $req = Get-Content requirements.txt | Where-Object { $_ -match '^(numpy|opencv-python|scipy)==' }
           $pkgs = $req | ForEach-Object { $_ -replace '^opencv-python==', 'opencv-python-headless==' }
-          if (-not $pkgs) { throw 'Failed to parse numpy/opencv-python versions from requirements.txt' }
+          if (-not $pkgs) { throw 'Failed to parse numpy/opencv-python/scipy versions from requirements.txt' }
           python -m pip install --disable-pip-version-check @pkgs
       - name: Run Python unit tests
         run: python -m unittest discover -s tests -p "test_*.py" -v

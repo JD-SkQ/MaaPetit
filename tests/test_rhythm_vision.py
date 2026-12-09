@@ -27,6 +27,21 @@ def _make_samples(
 
 
 class TestRhythmDisplayProfiles(unittest.TestCase):
+    def test_opening_caption_on_the_rhythm_stage_in_both_profiles(self) -> None:
+        vision = rv.RhythmVision()
+        bgr, mask = vision._start_tpl
+        frame = np.full((720, 1280, 3), (220, 137, 180), dtype=np.uint8)
+        self.assertFalse(vision.detect_challenge_start(frame))
+        height, width = bgr.shape[:2]
+        patch = frame[183:183 + height, 540:540 + width]
+        np.copyto(patch, bgr, where=(mask > 0))
+        self.assertTrue(vision.detect_challenge_start(frame))
+        fullscreen, scale = self._normalize_fullscreen(frame, anchor_y=0)
+        self.assertTrue(rv.RhythmVision(vertical_scale_fn=lambda: scale).detect_challenge_start(fullscreen))
+        neutral = np.full_like(frame, 130)
+        neutral[183:183 + height, 540:540 + width] = patch
+        self.assertFalse(vision.detect_challenge_start(neutral))
+
     def test_fullscreen_banner_recognition_and_phase_switches(self) -> None:
         vision = rv.RhythmVision()
         for phase, template, roi in (

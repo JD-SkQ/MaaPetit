@@ -3,14 +3,14 @@
 Kept in a registration-free module so both resident assist (`daily/exploration.py`)
 and future standalone tasks can import it cleanly without re-running `@agent_action`.
 
-Design overview (100% vision-only, zero audio dependency, BPM-adaptive):
+Visual entry detection and BPM-adaptive visual fallback:
 - Every gameplay round alternates between two equal-duration bars:
   1. LISTEN bar: top-center white banner 「记住当前动作」 while host 阿莱 demonstrates
      1..5 single-key poses (`A` left, `W` up, `D` right) from a fixed camera angle.
   2. PLAY bar: top-center yellow banner 「一起跳！」 where the player reproduces those
      exact poses on the matching musical beats.
-- Session entry uses strict alpha-masked template matching (`banner_listen.png` /
-  `banner_play.png`) for zero false positives anywhere outside the stage.
+- The stage's 「挑战开始！」 caption starts the session before the countdown.
+  The two phase banners are used during visual beat replay.
 - During LISTEN, sampling runs at full capture rate (~50-60 FPS) with zero artificial
   sleep padding so high-frequency 8th/16th notes (110..170 BPM) and bar boundaries are
   captured at ~16-20ms resolution instead of 45ms.
@@ -38,6 +38,7 @@ from game_view import REFERENCE_SIZE, scale_vertical_roi
 
 
 # Normalized 1280x720 ROIs calibrated from full 《星布谷地》 rhythm-challenge captures.
+START_BANNER_ROI = (496, 150, 288, 100)
 LISTEN_BANNER_ROI = (504, 176, 272, 58)
 PLAY_BANNER_ROI = (552, 176, 164, 58)
 BANNER_COLOR_ROI = (500, 180, 280, 56)
@@ -47,6 +48,7 @@ HOST_POSE_SEARCH_PAD = 9
 # Verified across full 5-minute session capture:
 #   non-gameplay max <= 0.245, active gameplay >= 0.993.
 BANNER_MATCH_THRESHOLD = 0.72
+START_BANNER_MATCH_THRESHOLD = 0.76
 HOST_MIN_CONFIDENCE = 0.45
 
 # Instantaneous frame-0 banner color thresholds (used ONLY once session is confirmed active).
@@ -117,7 +119,7 @@ class RhythmSessionResult:
     rounds: int
     notes_played: int
     avg_bar_sec: float
-    outcome: str  # "completed" | "stopped" | "window_lost"
+    outcome: str  # Includes audio_timeout and audio_error for the audio session.
 
 
 def _load_rgba_template(path: Path) -> tuple[np.ndarray, np.ndarray] | None:
@@ -162,10 +164,11 @@ class RhythmVision:
     ):
         self._image_root = image_root
         self._vertical_scale = vertical_scale_fn or (lambda: 1.0)
+        self._start_tpl = _load_rgba_template(image_root / "banner_start.png")
         self._listen_tpl = _load_rgba_template(image_root / "banner_listen.png")
         self._play_tpl = _load_rgba_template(image_root / "banner_play.png")
         self._banner_scale = 1.0
-        self._scaled_banners = (self._listen_tpl, self._play_tpl)
+        self._scaled_banners = (self._start_tpl, self._listen_tpl, self._play_tpl)
         self._host_tpls: dict[str, list[np.ndarray]] = {}
         for pose, names in self._HOST_FILES.items():
             loaded: list[np.ndarray] = []
@@ -179,7 +182,8 @@ class RhythmVision:
     @property
     def ready(self) -> bool:
         return (
-            self._listen_tpl is not None
+            self._start_tpl is not None
+            and self._listen_tpl is not None
             and self._play_tpl is not None
             and all(pose in self._host_tpls for pose in ("IDLE", "A", "W", "D"))
         )
@@ -243,19 +247,39 @@ class RhythmVision:
             return "LISTEN"
         return None
 
+    def _templates_for_scale(self, scale: float):
+        if scale != self._banner_scale:
+            self._scaled_banners = tuple(
+                self._scale_banner(template, scale)
+                for template in (self._start_tpl, self._listen_tpl, self._play_tpl)
+            )
+            self._banner_scale = scale
+        return self._scaled_banners
+
+    def detect_challenge_start(self, frame: np.ndarray | None) -> bool:
+        """Match the opening caption against its purple rhythm-stage backdrop."""
+        if frame is None or frame.ndim != 3 or frame.shape[0] < 720 or frame.shape[1] < 1280:
+            return False
+        scale = self._vertical_scale()
+        roi = self._banner_roi(START_BANNER_ROI, scale)
+        x, y, width, height = roi
+        crop = frame[y:y + height, x:x + width, :3]
+        purple = cv2.inRange(cv2.cvtColor(crop, cv2.COLOR_BGR2HSV), (113, 38, 95), (155, 220, 255))
+        if cv2.countNonZero(purple) < purple.size * 0.35:
+            return False
+        white = cv2.inRange(crop, (165, 198, 207), (255, 255, 255))
+        if cv2.countNonZero(white) < 480 * scale:
+            return False
+        start, _, _ = self._templates_for_scale(scale)
+        return self._match_masked_roi(frame, roi, start) >= START_BANNER_MATCH_THRESHOLD
+
     def detect_banner(self, frame: np.ndarray | None) -> BannerHit | None:
         """Confirm a rhythm-challenge banner with the phase's masked template."""
         fast = self.detect_banner_fast(frame)
         if fast is None:
             return None
         scale = self._vertical_scale()
-        if scale != self._banner_scale:
-            self._scaled_banners = (
-                self._scale_banner(self._listen_tpl, scale),
-                self._scale_banner(self._play_tpl, scale),
-            )
-            self._banner_scale = scale
-        listen, play = self._scaled_banners
+        _, listen, play = self._templates_for_scale(scale)
         candidates = (("LISTEN", LISTEN_BANNER_ROI, listen), ("PLAY", PLAY_BANNER_ROI, play))
         if fast == "PLAY":
             candidates = candidates[::-1]
@@ -623,6 +647,34 @@ def _precision_wait(
             pass
 
 
+def tap_rhythm_key(adapter, controller, key: str, *, now_fn, sleep_fn, is_stopped, real_clock) -> bool:
+    """Use the same short key pulse for both the visual and audio schedulers."""
+    has_split_key = hasattr(controller, "post_key_down") and hasattr(controller, "post_key_up")
+    vk = VK_MAP.get(key)
+    if vk is None or is_stopped():
+        return False
+    if adapter.foreground():
+        if has_split_key:
+            down_job = controller.post_key_down(vk).wait()
+            if not down_job.succeeded:
+                return False
+            try:
+                _precision_wait(
+                    now_fn() + RHYTHM_KEY_HOLD_SEC,
+                    now_fn=now_fn,
+                    sleep_fn=sleep_fn,
+                    is_stopped=is_stopped,
+                    real_clock=real_clock,
+                )
+            finally:
+                controller.post_key_up(vk).wait()
+            return True
+        return bool(controller.post_click_key(vk).wait().succeeded)
+    if not adapter.capture_requires_foreground and adapter.capturable():
+        return bool(adapter.click_window_key(vk, sleep_fn, seconds=RHYTHM_KEY_HOLD_SEC))
+    return False
+
+
 def run_rhythm_session(
     adapter,
     controller,
@@ -632,7 +684,7 @@ def run_rhythm_session(
     sleep_fn: Callable[[float], bool],
     is_stopped: Callable[[], bool],
     now_fn: Callable[[], float] = wall_time.monotonic,
-    initial_phase: str = "LISTEN",
+    initial_phase: str | None = "LISTEN",
     initial_frame: np.ndarray | None = None,
     initial_ts: float | None = None,
     replay_bias: float = DEFAULT_REPLAY_BIAS,
@@ -655,10 +707,6 @@ def run_rhythm_session(
     rounds = 0
     notes_played = 0
     bar_durations: list[float] = []
-    has_split_key = (
-        hasattr(controller, "post_key_down")
-        and hasattr(controller, "post_key_up")
-    )
 
     def _record_host(frame: np.ndarray, ts: float) -> None:
         crop = vision.extract_host_crop(frame)
@@ -674,29 +722,10 @@ def run_rhythm_session(
         )
 
     def _tap_key(key: str) -> bool:
-        vk = VK_MAP.get(key)
-        if vk is None or is_stopped():
-            return False
-        if adapter.foreground():
-            if has_split_key:
-                down_job = controller.post_key_down(vk).wait()
-                if not down_job.succeeded:
-                    return False
-                try:
-                    _precision_wait(
-                        now_fn() + RHYTHM_KEY_HOLD_SEC,
-                        now_fn=now_fn,
-                        sleep_fn=sleep_fn,
-                        is_stopped=is_stopped,
-                        real_clock=real_clock,
-                    )
-                finally:
-                    controller.post_key_up(vk).wait()
-                return True
-            return bool(controller.post_click_key(vk).wait().succeeded)
-        if not adapter.capture_requires_foreground and adapter.capturable():
-            return bool(adapter.click_window_key(vk, sleep_fn, seconds=RHYTHM_KEY_HOLD_SEC))
-        return False
+        return tap_rhythm_key(
+            adapter, controller, key, now_fn=now_fn, sleep_fn=sleep_fn,
+            is_stopped=is_stopped, real_clock=real_clock,
+        )
 
     if phase == "LISTEN" and initial_frame is not None:
         _record_host(initial_frame, now)
@@ -704,6 +733,7 @@ def run_rhythm_session(
     # After the final PLAY bar finishes, banners disappear for ~25s during celebration;
     # 4.2s without seeing any banner cleanly ends the rhythm session.
     NO_BANNER_EXIT_SEC = 4.2
+    OPENING_COUNTDOWN_TIMEOUT_SEC = 8.0
     # Minimum elapsed time inside a bar before allowing a phase transition (shortest possible
     # 4-beat bar at 170 BPM is 1.41s, so 0.85s safely prevents bounce/fade glitches).
     MIN_BAR_SWITCH_SEC = 0.85
@@ -764,16 +794,26 @@ def run_rhythm_session(
         cap_done = now_fn()
         # Use capture midpoint on real clocks to halve FramePool capture-return timestamp lag.
         ts = (loop_start + cap_done) * 0.5 if real_clock else cap_done
+        if phase is None and ts - last_verified_banner_at >= OPENING_COUNTDOWN_TIMEOUT_SEC:
+            return RhythmSessionResult(0, 0, 0.0, "start_timeout")
         if frame is None:
             if not sleep_fn(0.02):
                 break
             continue
 
         # Fast frame-0 banner check (catches the very first frame of LISTEN/PLAY even during scale-in).
-        fast_phase = vision.detect_banner_fast(frame)
+        if phase is None:
+            opening = vision.detect_banner(frame)
+            if opening is None:
+                if not sleep_fn(0.02):
+                    break
+                continue
+            fast_phase = opening.phase
+        else:
+            fast_phase = vision.detect_banner_fast(frame)
         if fast_phase is not None:
             last_verified_banner_at = ts
-            if fast_phase != phase and (ts - phase_entered_at) >= MIN_BAR_SWITCH_SEC:
+            if fast_phase != phase and (phase is None or ts - phase_entered_at >= MIN_BAR_SWITCH_SEC):
                 if fast_phase == "LISTEN":
                     phase = "LISTEN"
                     t_listen = ts

@@ -1325,7 +1325,7 @@ export default {
       AssistRhythm: {
         label: 'Auto-Rhythm Challenge',
         shortLabel: 'Rhythm',
-        hint: 'Visually reads Alai Stage Rhythm Challenge moves and replays A/W/D on beat',
+        hint: 'Replays A/W/D on beat in the Alai Stage Rhythm Challenge, with game audio support',
       },
       AssistCooking: {
         label: 'Cooking Assist',

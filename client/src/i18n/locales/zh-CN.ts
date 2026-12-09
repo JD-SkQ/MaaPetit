@@ -1290,7 +1290,7 @@ export default {
       AssistRhythm: {
         label: '自动节奏挑战',
         shortLabel: '节奏',
-        hint: '阿莱舞台节奏挑战中纯视觉识别动作并按拍回放 A/W/D',
+        hint: '参加阿莱舞台节奏挑战时按拍回放 A/W/D，支持游戏音频识别',
       },
       AssistCooking: {
         label: '辅助做菜',

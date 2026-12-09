@@ -1326,7 +1326,7 @@ export default {
       AssistRhythm: {
         label: '自動リズムチャレンジ',
         shortLabel: 'リズム',
-        hint: 'アライステージのリズムチャレンジで動きを視覚認識し、ビートに合わせて A/W/D を再生します',
+        hint: 'アライステージのリズムチャレンジでビートに合わせて A/W/D を入力します。ゲーム音声による認識に対応',
       },
       AssistCooking: {
         label: '料理アシスト',

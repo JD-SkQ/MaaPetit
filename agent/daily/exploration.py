@@ -1336,12 +1336,21 @@ class Exploration(Runtime):
             if not self._bug_vision.ready:
                 self.log("缺少捕虫识别模板（resource/image/exploration/bug_catch_icon.png），自动捕虫将跳过。")
                 auto_bug_on = False
+        rhythm_audio_profile = None
         if rhythm_on:
+            import wave
+
+            from rhythm_audio import AudioProfile, run_audio_rhythm_session
             from rhythm_vision import RhythmVision, run_rhythm_session
             self._rhythm_vision = RhythmVision(vertical_scale_fn=lambda: self.capture_vertical_scale)
             if not self._rhythm_vision.ready:
                 self.log("缺少节奏挑战识别模板（resource/image/rhythm/），自动节奏挑战将跳过。")
                 rhythm_on = False
+            else:
+                try:
+                    rhythm_audio_profile = AudioProfile.local()
+                except (OSError, ValueError, EOFError, wave.Error) as error:
+                    self.log(f"节奏挑战本地音频模板不可用，将沿用视觉识别（{error}）。", detail=True)
         else:
             run_rhythm_session = None
         cook_ctrl = None
@@ -1443,7 +1452,8 @@ class Exploration(Runtime):
         if auto_bug_on:
             enabled_desc.append("自动捕虫（出现黄色蝴蝶捕捉提示时自动按左键）")
         if rhythm_on:
-            enabled_desc.append("自动节奏挑战（阿莱舞台对局中纯视觉识别动作并按节拍按键）")
+            rhythm_mode = "监听游戏声音并按节拍按键" if rhythm_audio_profile else "视觉识别动作并按节拍按键"
+            enabled_desc.append(f"自动节奏挑战（{rhythm_mode}）")
         if cooking_on:
             enabled_desc.append("辅助做菜（过场按 Esc 跳过，展示与获得物品页点击安全空白处并自动归位鼠标，防误按 Esc 退界面）")
         if footprints_on:
@@ -1647,29 +1657,35 @@ class Exploration(Runtime):
                         not adapter.capture_requires_foreground and adapter.capturable()
                     )
                     if frame is not None and can_rhythm_now and not self.stopped:
-                        b_hit = self._rhythm_vision.detect_banner(frame)
-                        if b_hit is not None:
+                        if self._rhythm_vision.detect_challenge_start(frame):
                             rhythm_acted = True
                             rhythm_runs += 1
-                            # Log locally without blocking RPC so Round 1's t_listen stays exact.
                             self.log(
-                                f"检测到阿莱舞台「节奏挑战」（{b_hit.phase}），开始第 {rhythm_runs} 场自动接管。",
+                                f"检测到阿莱舞台「挑战开始！」，开始第 {rhythm_runs} 场自动接管。",
                                 detail=True,
                             )
                             rhythm_t0 = wall_time.monotonic()
-                            result = run_rhythm_session(
-                                adapter,
-                                self.controller,
-                                self._rhythm_vision,
-                                capture_frame=self._capture_assist,
-                                sleep_fn=self._assist_pause,
-                                is_stopped=lambda: self.stopped,
-                                now_fn=wall_time.monotonic,
-                                initial_phase=b_hit.phase,
-                                initial_frame=frame,
-                                initial_ts=frame_ts,
-                                log_fn=lambda msg: self.log(msg, detail=True),
-                            )
+                            result = None
+                            if rhythm_audio_profile:
+                                result = run_audio_rhythm_session(
+                                    adapter, self.controller, rhythm_audio_profile,
+                                    sleep_fn=self._assist_pause,
+                                    is_stopped=lambda: self.stopped,
+                                    log_fn=lambda msg: self.log(msg, detail=True),
+                                )
+                            if result is None:
+                                result = run_rhythm_session(
+                                    adapter,
+                                    self.controller,
+                                    self._rhythm_vision,
+                                    capture_frame=self._capture_assist,
+                                    sleep_fn=self._assist_pause,
+                                    is_stopped=lambda: self.stopped,
+                                    now_fn=wall_time.monotonic,
+                                    initial_phase=None,
+                                    initial_ts=frame_ts,
+                                    log_fn=lambda msg: self.log(msg, detail=True),
+                                )
                             rhythm_dur = round(max(0.0, wall_time.monotonic() - rhythm_t0), 1)
                             try:
                                 from telemetry import emit_event, get_perf_summary
