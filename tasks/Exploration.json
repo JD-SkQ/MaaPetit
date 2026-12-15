@@ -6,7 +6,8 @@
     "AssistPickupAllowSnowball",
     "AssistPickupAllowOpen",
     "AssistPickupWhitelist",
-    "AssistPickupBlacklist"
+    "AssistPickupBlacklist",
+    "AssistRhythmMode"
   ],
   "setting": [
     {
@@ -519,6 +520,41 @@
             "MaaPetit_Assist_Rhythm": {
               "custom_action_param": {
                 "value": false
+              }
+            },
+            "MaaPetit_Assist_Rhythm_Audio": {
+              "custom_action_param": {
+                "value": false
+              }
+            }
+          }
+        }
+      ]
+    },
+    "AssistRhythmMode": {
+      "type": "select",
+      "label": "$option.AssistRhythmMode.label",
+      "description": "$option.AssistRhythmMode.description",
+      "default_case": "vision",
+      "cases": [
+        {
+          "name": "vision",
+          "label": "$option.AssistRhythmMode.case.vision",
+          "pipeline_override": {
+            "MaaPetit_Assist_Rhythm_Audio": {
+              "custom_action_param": {
+                "value": false
+              }
+            }
+          }
+        },
+        {
+          "name": "audio",
+          "label": "$option.AssistRhythmMode.case.audio",
+          "pipeline_override": {
+            "MaaPetit_Assist_Rhythm_Audio": {
+              "custom_action_param": {
+                "value": true
               }
             }
           }

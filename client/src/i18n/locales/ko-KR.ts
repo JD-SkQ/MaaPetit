@@ -2104,7 +2104,12 @@ export default {
       AssistRhythm: {
         label: '자동 리듬 챌린지',
         shortLabel: '리듬',
-        hint: '알라이 스테이지 리듬 챌린지에서 동작을 시각적으로 인식해 박자에 맞춰 A/W/D를 입력합니다',
+        hint: '화면에서 알라이의 동작을 인식해 박자에 맞춰 A/W/D를 입력합니다',
+        audioHint: 'Windows에서 게임 소리만 캡처합니다. 캡처할 수 없으면 화면 인식으로 전환합니다.',
+      },
+      AssistRhythmModes: {
+        vision: '화면 인식',
+        audio: '오디오 인식 (실험적)',
       },
       AssistCooking: {
         label: '요리 어시스트',
@@ -2164,7 +2169,7 @@ export default {
       '공식 저장소: https://github.com/architect9331/MaaPetit · 공식 QQ 그룹: 1131051992 / 1139251633 / 1129074063 / 1140330401',
     freeNoticeMirrorNote:
       '참고: MirrorChyan은 선택 사항인 제3자 고속 다운로드 미러일 뿐이며, 소프트웨어 본체는 완전히 무료입니다.',
-    disclaimerBody: 'MaaPetit은 비공식 오픈소스 도구로 게임 개발사와 무관합니다. 게임 파일을 수정하거나 메모리를 읽고 쓰지 않고 화면 캡처와 키보드·마우스 입력 시뮬레이션만으로 Petit Planet을 조작하지만, 서드파티 도구는 여전히 게임 약관에 위배될 수 있습니다. ',
+    disclaimerBody: 'MaaPetit은 게임 개발사와 무관한 비공식 오픈소스 도구입니다. 화면 캡처와 키보드·마우스 입력 시뮬레이션을 사용하며 게임 파일을 수정하거나 게임 메모리를 읽고 쓰지 않습니다. Windows에서 리듬 챌린지의 오디오 인식을 선택하면 게임 소리만 캡처하고 녹음은 저장하지 않습니다. 서드파티 도구 사용은 게임 약관에 위배될 수 있습니다. ',
     disclaimerRisk: '사용에 따른 책임은 사용자 본인에게 있습니다.',
     acceptNotice: '본 소프트웨어가 완전 무료 오픈소스임과 위 내용을 이해했으며 계속 사용합니다',
     goalsPrompt: 'MaaPetit으로 처리할 항목을 선택하세요. 이후에도 작업 목록에서 언제든 추가, 삭제 또는 조정할 수 있습니다.',

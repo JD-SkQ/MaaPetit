@@ -2121,7 +2121,12 @@ export default {
       AssistRhythm: {
         label: 'Auto-Rhythm Challenge',
         shortLabel: 'Rhythm',
-        hint: 'Visually reads Alai Stage Rhythm Challenge moves and replays A/W/D on beat',
+        hint: 'Watches Alai’s moves and replays A/W/D to the beat',
+        audioHint: 'Captures only game audio on Windows. Falls back to vision if capture is unavailable.',
+      },
+      AssistRhythmModes: {
+        vision: 'Visual',
+        audio: 'Audio (experimental)',
       },
       AssistCooking: {
         label: 'Cooking Assist',
@@ -2182,7 +2187,7 @@ export default {
     freeNoticeMirrorNote:
       'Note: MirrorChyan is only an optional third-party high-speed download mirror. MaaPetit itself is completely free and unaffiliated with any reseller.',
     disclaimerBody:
-      'MaaPetit is an unofficial open-source tool unaffiliated with the game developer. It only interacts with Petit Planet via screenshots and simulated input without modifying game files or reading/writing memory, though third-party tools may still violate game terms. ',
+      'MaaPetit is an unofficial open-source tool unaffiliated with the game developer. It uses screenshots and simulated input without modifying game files or reading or writing game memory. On Windows, optional Rhythm Challenge audio recognition captures only game audio and saves no recordings. Third-party tools may violate game rules. ',
     disclaimerRisk: 'Use at your own risk.',
     acceptNotice: 'I understand MaaPetit is completely free and open-source and accept the notice above',
     goalsPrompt:

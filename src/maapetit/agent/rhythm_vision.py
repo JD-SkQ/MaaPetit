@@ -3,7 +3,7 @@
 Kept in a registration-free module so both resident assist (`daily/exploration.py`)
 and future standalone tasks can import it cleanly without re-running `@agent_action`.
 
-Design overview (100% vision-only, zero audio dependency, BPM-adaptive):
+Design overview (default visual mode, BPM-adaptive):
 - Every gameplay round alternates between two equal-duration bars:
   1. LISTEN bar: top-center white banner 「记住当前动作」 while host 阿莱 demonstrates
      1..5 single-key poses (`A` left, `W` up, `D` right) from a fixed camera angle.
@@ -57,6 +57,7 @@ class _RhythmController(Protocol):
 
 
 # Normalized 1280x720 ROIs calibrated from full 《星布谷地》 rhythm-challenge captures.
+START_BANNER_ROI = (496, 150, 288, 100)
 LISTEN_BANNER_ROI = (504, 176, 272, 58)
 PLAY_BANNER_ROI = (552, 176, 164, 58)
 BANNER_COLOR_ROI = (500, 180, 280, 56)
@@ -66,6 +67,7 @@ HOST_POSE_SEARCH_PAD = 9
 # Verified across full 5-minute session capture:
 #   non-gameplay max <= 0.245, active gameplay >= 0.993.
 BANNER_MATCH_THRESHOLD = 0.72
+START_BANNER_MATCH_THRESHOLD = 0.76
 HOST_MIN_CONFIDENCE = 0.45
 
 # Instantaneous frame-0 banner color thresholds (used ONLY once session is confirmed active).
@@ -111,7 +113,7 @@ VK_MAP: dict[str, int] = {
 
 @dataclass(frozen=True)
 class BannerHit:
-    phase: str  # "LISTEN" | "PLAY"
+    phase: str  # "LISTEN" | "PLAY" | "START" (optional audio mode)
 
 
 @dataclass(frozen=True)
@@ -135,7 +137,7 @@ class RhythmSessionResult:
     rounds: int
     notes_played: int
     avg_bar_sec: float
-    outcome: str  # "completed" | "stopped" | "window_lost"
+    outcome: str  # "completed" | "stopped" | "window_lost" | "audio_unavailable"
 
 
 def _load_rgba_template(path: Path) -> tuple[Frame, Frame] | None:
@@ -182,6 +184,8 @@ class RhythmVision:
         self._vertical_scale = vertical_scale_fn or (lambda: 1.0)
         self._listen_tpl = _load_rgba_template(image_root / "banner_listen.png")
         self._play_tpl = _load_rgba_template(image_root / "banner_play.png")
+        self._start_tpl: tuple[Frame, Frame] | None = None
+        self._start_scale: float | None = None
         self._banner_scale = 1.0
         self._scaled_banners = (self._listen_tpl, self._play_tpl)
         self._host_tpls: dict[str, list[Frame]] = {}
@@ -239,6 +243,40 @@ class RhythmVision:
         return (
             cv2.resize(bgr, size, interpolation=cv2.INTER_LINEAR),
             cv2.resize(mask, size, interpolation=cv2.INTER_NEAREST),
+        )
+
+    def detect_start(self, frame: Frame) -> bool:
+        """Confirm 「挑战开始！」 on the purple stage before starting audio detection."""
+        if frame.ndim != 3 or frame.shape[2] != 3 or frame.dtype != np.uint8:
+            return False
+        if frame.shape[0] < 720 or frame.shape[1] < 1280:
+            return False
+        scale = self._vertical_scale()
+        roi = self._banner_roi(START_BANNER_ROI, scale)
+        x, y, width, height = roi
+        crop = frame[y:y + height, x:x + width]
+        hsv = cv2.cvtColor(crop, cv2.COLOR_BGR2HSV)
+        purple = cv2.inRange(hsv, np.array([113, 38, 95], np.uint8), np.array([155, 220, 255], np.uint8))
+        if cv2.countNonZero(purple) < purple.size * 0.35:
+            return False
+        white = cv2.inRange(crop, np.array([165, 198, 207], np.uint8), np.array([255, 255, 255], np.uint8))
+        if cv2.countNonZero(white) < 480 * scale:
+            return False
+
+        # The optional opening caption is independent of the visual phase templates.
+        if self._start_scale != scale:
+            try:
+                template = _load_rgba_template(self._image_root / "banner_start.png")
+            except (OSError, cv2.error):
+                template = None
+            self._start_tpl = (
+                self._scale_banner(template, scale)
+                if template is not None and template[0].dtype == np.uint8 else None
+            )
+            self._start_scale = scale
+        return (
+            self._start_tpl is not None
+            and self._match_masked_roi(frame, roi, self._start_tpl) >= START_BANNER_MATCH_THRESHOLD
         )
 
     def detect_banner_fast(self, frame: Frame) -> str | None:
@@ -646,6 +684,7 @@ def run_rhythm_session(
     is_stopped: Callable[[], bool],
     now_fn: Callable[[], float] = wall_time.monotonic,
     initial_phase: str = "LISTEN",
+    overworld_visible: Callable[[Frame], bool | None] | None = None,
     initial_frame: Frame | None = None,
     initial_ts: float | None = None,
     replay_bias: float = DEFAULT_REPLAY_BIAS,
@@ -704,6 +743,43 @@ def run_rhythm_session(
         if not adapter.capture_requires_foreground and adapter.capturable():
             return bool(adapter.click_window_key(vk, sleep_fn, seconds=RHYTHM_KEY_HOLD_SEC))
         return False
+
+    if phase == "START":
+        # Only the opt-in path imports WASAPI and fingerprints. Both modes
+        # use the same controller, foreground checks and key release logic.
+        try:
+            from maapetit.agent.rhythm_audio import run_audio_session
+        except ImportError:
+            return RhythmSessionResult(0, 0, 0., "audio_unavailable")
+
+        if real_clock:
+            # On Python 3.12/Windows the resident delay loop uses coarse
+            # monotonic ticks. Keep these short waits and holds on QPC.
+            def audio_pause(seconds: float) -> bool:
+                if is_stopped():
+                    return False
+                wall_time.sleep(seconds)
+                return not is_stopped() and adapter.window_alive()
+
+            now_fn = wall_time.perf_counter
+            sleep_fn = audio_pause
+
+        def left_stage() -> bool:
+            if overworld_visible is None:
+                return False
+            frame = capture_frame()
+            return frame is not None and overworld_visible(frame) is True
+
+        return run_audio_session(
+            hwnd=getattr(adapter, "hwnd", None),
+            window_alive=adapter.window_alive,
+            tap_key=_tap_key,
+            left_stage=left_stage,
+            is_stopped=is_stopped,
+            sleep_fn=sleep_fn,
+            now_fn=now_fn,
+            log_fn=log_fn,
+        )
 
     if phase == "LISTEN" and initial_frame is not None:
         _record_host(initial_frame, now)

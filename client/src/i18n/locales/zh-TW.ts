@@ -2074,7 +2074,12 @@ export default {
       AssistRhythm: {
         label: '自動節奏挑戰',
         shortLabel: '節奏',
-        hint: '阿萊舞台節奏挑戰中純視覺辨識動作並依節拍重播 A/W/D',
+        hint: '透過畫面辨識阿萊的動作，依節拍重播 A/W/D',
+        audioHint: '僅擷取 Windows 遊戲程序的音訊，無法擷取時改用視覺辨識',
+      },
+      AssistRhythmModes: {
+        vision: '視覺辨識',
+        audio: '音訊辨識（實驗）',
       },
       AssistCooking: {
         label: '輔助做菜',
@@ -2134,7 +2139,7 @@ export default {
       '官方儲存庫：https://github.com/architect9331/MaaPetit · 官方 QQ 群：1131051992 / 1139251633 / 1129074063 / 1140330401',
     freeNoticeMirrorNote:
       '註：Mirror醬 僅為可選第三方高速下載通道，軟體本體 100% 免費，與任何收費商家無關。',
-    disclaimerBody: 'MaaPetit 是非官方的開源工具，與遊戲開發商無關。它僅透過截圖和模擬鍵鼠操作《星布谷地》，不修改遊戲檔案，也不讀寫記憶體，但第三方工具仍可能不符合遊戲規範。',
+    disclaimerBody: 'MaaPetit 是非官方開源工具，與遊戲開發商無關。它透過截圖和模擬鍵鼠操作《星布谷地》，不修改遊戲檔案，也不讀寫遊戲記憶體。在 Windows 上選用節奏挑戰音訊辨識時，僅擷取遊戲行程的聲音，不儲存錄音。使用第三方工具仍可能違反遊戲規範。',
     disclaimerRisk: '使用風險由你自行承擔。',
     acceptNotice: '我已知悉本軟體完全免費開源及上述使用風險，繼續使用',
     goalsPrompt: '選擇想讓 MaaPetit 處理的內容，之後也可以隨時在任務列表中增減或調整。',

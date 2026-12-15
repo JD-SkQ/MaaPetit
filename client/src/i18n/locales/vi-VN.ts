@@ -2082,7 +2082,12 @@ export default {
       AssistRhythm: {
         label: 'Tự động thử thách nhịp điệu',
         shortLabel: 'Nhịp điệu',
-        hint: 'Đọc bằng hình ảnh các động tác Thử thách nhịp điệu ở Sân khấu Alai và phát lại A/W/D theo nhịp',
+        hint: 'Nhận diện động tác của Alai trên màn hình và nhấn A/W/D theo nhịp',
+        audioHint: 'Chỉ thu âm thanh của trò chơi trên Windows. Nếu không thu được, sẽ chuyển sang nhận diện hình ảnh.',
+      },
+      AssistRhythmModes: {
+        vision: 'Hình ảnh',
+        audio: 'Âm thanh (thử nghiệm)',
       },
       AssistCooking: {
         label: 'Hỗ trợ nấu ăn',
@@ -2143,7 +2148,7 @@ export default {
     freeNoticeMirrorNote:
       'Lưu ý: MirrorChyan chỉ là máy chủ tải tốc độ cao bên thứ ba tùy chọn. Bản thân MaaPetit hoàn toàn miễn phí và không liên quan đến bất kỳ người bán lại nào.',
     disclaimerBody:
-      'MaaPetit là công cụ mã nguồn mở không chính thức, không liên kết với nhà phát triển game. Công cụ chỉ tương tác với Petit Planet qua ảnh chụp màn hình và mô phỏng thao tác, không sửa tệp game hay đọc/ghi bộ nhớ, tuy nhiên công cụ bên thứ ba vẫn có thể vi phạm điều khoản game. ',
+      'MaaPetit là công cụ mã nguồn mở không chính thức, không liên kết với nhà phát triển game. Công cụ chụp màn hình và mô phỏng thao tác, không sửa tệp hay đọc/ghi bộ nhớ game. Trên Windows, nếu bạn chọn nhận diện âm thanh cho thử thách nhịp điệu, công cụ chỉ thu âm thanh của game và không lưu bản ghi. Việc dùng công cụ bên thứ ba có thể vi phạm điều khoản game. ',
     disclaimerRisk: 'Bạn tự chịu rủi ro khi sử dụng.',
     acceptNotice: 'Tôi hiểu MaaPetit hoàn toàn miễn phí, mã nguồn mở và chấp nhận thông báo trên',
     goalsPrompt:

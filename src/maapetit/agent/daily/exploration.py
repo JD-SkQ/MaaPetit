@@ -20,6 +20,7 @@ from dataclasses import dataclass
 from pathlib import Path
 import random
 import re
+import sys
 import time as wall_time
 from typing import TYPE_CHECKING
 
@@ -1717,8 +1718,13 @@ class Exploration(Runtime):
             if not self._bug_vision.ready:
                 self.log("缺少捕虫识别模板（resource/image/exploration/bug_catch_icon.png），自动捕虫将跳过。")
                 auto_bug_on = False
+        rhythm_audio_on = (
+            rhythm_on
+            and sys.platform == "win32"
+            and node_action_params(self.context, "MaaPetit_Assist_Rhythm_Audio").get("value") is True
+        )
         if rhythm_on:
-            from maapetit.agent.rhythm_vision import RhythmVision, run_rhythm_session
+            from maapetit.agent.rhythm_vision import BannerHit, RhythmVision, run_rhythm_session
             self._rhythm_vision = RhythmVision(vertical_scale_fn=lambda: self.capture_vertical_scale)
             if not self._rhythm_vision.ready:
                 self.log("缺少节奏挑战识别模板（resource/image/rhythm/），自动节奏挑战将跳过。")
@@ -1785,6 +1791,12 @@ class Exploration(Runtime):
             or encyclopedia_on
             or harvest_stats_on
         ) and not fishing_on:
+            self._load_tool_tab_template()
+        elif rhythm_audio_on and rhythm_on and (
+            self._fishing_vision is None or not self._fishing_vision.tool_tab_ready
+        ):
+            # Audio sessions also need a positive exit signal when no other
+            # assist is active and the game itself remains open.
             self._load_tool_tab_template()
         from maapetit.agent.resident_harvest import ResidentHarvestCoordinator
 
@@ -1870,7 +1882,8 @@ class Exploration(Runtime):
         if auto_bug_on:
             enabled_desc.append("自动捕虫（出现黄色蝴蝶捕捉提示时自动按左键）")
         if rhythm_on:
-            enabled_desc.append("自动节奏挑战（阿莱舞台对局中纯视觉识别动作并按节拍按键）")
+            mode = "游戏音频" if rhythm_audio_on else "视觉"
+            enabled_desc.append(f"自动节奏挑战（阿莱舞台，{mode}识别）")
         if cooking_on:
             enabled_desc.append("辅助做菜（过场按 Esc 跳过，展示与获得物品页点击安全空白处并自动归位鼠标，防误按 Esc 退界面）")
         if crafting_on:
@@ -1986,6 +1999,7 @@ class Exploration(Runtime):
 
         def _loop() -> bool:
             nonlocal advances, choice_blocks, pickups, reels, eats, jumps, sprints, catches, bugs, rhythm_runs, cooking_clicks, crafting_clicks
+            nonlocal rhythm_audio_on
             nonlocal rhythm_rounds, rhythm_notes, rhythm_failures, rhythm_bar_sum, rhythm_bar_n
             nonlocal harvest_last_passive_sig
             nonlocal footprints_claims, encyclopedia_claims
@@ -2106,7 +2120,11 @@ class Exploration(Runtime):
                         not adapter.capture_requires_foreground and adapter.capturable()
                     )
                     if frame is not None and can_rhythm_now and not self.stopped:
-                        b_hit = self._rhythm_vision.detect_banner(frame)
+                        # Joining mid-song or missing the start banner keeps the visual path.
+                        if rhythm_audio_on and self._rhythm_vision.detect_start(frame):
+                            b_hit = BannerHit("START")
+                        else:
+                            b_hit = self._rhythm_vision.detect_banner(frame)
                         if b_hit is not None:
                             rhythm_acted = True
                             rhythm_runs += 1
@@ -2125,11 +2143,17 @@ class Exploration(Runtime):
                                 is_stopped=lambda: self.stopped,
                                 now_fn=wall_time.monotonic,
                                 initial_phase=b_hit.phase,
+                                overworld_visible=self._is_tab_hud_visible,
                                 initial_frame=frame,
                                 initial_ts=frame_ts,
                                 log_fn=lambda msg: self.log(msg, detail=True),
                             )
                             rhythm_dur = round(max(0.0, wall_time.monotonic() - rhythm_t0), 1)
+                            if result.outcome == "audio_unavailable":
+                                # Never play both paths on the same frame. Resume banner
+                                # detection immediately on a fresh frame, without cooldown.
+                                rhythm_audio_on = False
+                                self.log("游戏音频不可用或长时间未收到提示，本次常驻辅助已切换为视觉识别。")
                             rhythm_rounds += int(result.rounds)
                             rhythm_notes += int(result.notes_played)
                             if str(result.outcome) != "completed":
@@ -2169,7 +2193,9 @@ class Exploration(Runtime):
                             dialogue_miss_since = None
                             dialogue_exit_latched = False
                             for name in due:
-                                schedule.checked(name, now_r, acted=(name == "rhythm"))
+                                schedule.checked(name, now_r, acted=(
+                                    name == "rhythm" and result.outcome != "audio_unavailable"
+                                ))
                             continue
                     schedule.checked("rhythm", wall_time.monotonic(), acted=rhythm_acted)
 

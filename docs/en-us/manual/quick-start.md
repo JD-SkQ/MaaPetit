@@ -32,4 +32,4 @@ Follow these steps to extract the portable package, verify display and permissio
 ![First-run notice dialog](../../images/first-run-notice-en.png)
 
 > [!NOTE]
-> MaaPetit is an unofficial open-source project unaffiliated with the game developer. It operates strictly via window screenshots and simulated keyboard/mouse input without modifying game files or reading/writing process memory. Third-party automation may still conflict with game terms of service; please evaluate the risk before use.
+> MaaPetit is an unofficial open-source project unaffiliated with the game developer. It uses screenshots and simulated keyboard and mouse input without modifying game files or reading or writing game memory. On Windows, optional Rhythm Challenge audio recognition captures only game audio and saves no recordings. Third-party automation may violate the game’s terms of service. Please consider the risks before use.

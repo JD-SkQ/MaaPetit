@@ -2075,7 +2075,12 @@ export default {
       AssistRhythm: {
         label: '自动节奏挑战',
         shortLabel: '节奏',
-        hint: '阿莱舞台节奏挑战中纯视觉识别动作并按拍回放 A/W/D',
+        hint: '通过画面识别阿莱的动作，按节拍回放 A/W/D',
+        audioHint: '仅监听 Windows 游戏进程的声音，无法采集时改用视觉识别',
+      },
+      AssistRhythmModes: {
+        vision: '视觉识别',
+        audio: '音频识别（实验）',
       },
       AssistCooking: {
         label: '辅助做菜',
@@ -2136,7 +2141,7 @@ export default {
     freeNoticeMirrorNote:
       '注：Mirror酱 仅为可选第三方高速下载通道，软件本体 100% 免费，与任何收费商家无关。',
     disclaimerBody:
-      'MaaPetit 是非官方的开源工具，与游戏开发商无关。它只通过截图和模拟键鼠操作《星布谷地》，不修改游戏文件，也不读写内存，但第三方工具仍可能不符合游戏规则。',
+      'MaaPetit 是非官方开源工具，与游戏开发商无关。它通过截图和模拟键鼠操作《星布谷地》，不修改游戏文件，也不读写游戏内存。在 Windows 上选用节奏挑战音频识别时，仅采集游戏进程的声音，不保存录音。使用第三方工具仍可能违反游戏规则。',
     disclaimerRisk: '使用风险由你自行承担。',
     acceptNotice: '我已知晓本软件完全免费开源及上述使用风险，继续使用',
     goalsPrompt: '选择想让 MaaPetit 处理的内容，之后也可以随时在任务列表中增减或调整。',

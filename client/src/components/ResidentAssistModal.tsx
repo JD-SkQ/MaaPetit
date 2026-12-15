@@ -45,6 +45,7 @@ export interface AssistItemMeta {
 
 export type PickupMode = 'tap' | 'hold' | 'step_forward';
 const PICKUP_MODES: readonly PickupMode[] = ['tap', 'hold', 'step_forward'];
+const RHYTHM_MODES = ['vision', 'audio'] as const;
 
 export const ASSIST_ITEMS: readonly AssistItemMeta[] = [
   { key: 'AssistDialogue', category: 'explore', icon: MessageSquareMore },
@@ -113,6 +114,11 @@ export function ResidentAssistModal({
     (pickupModeOption.caseName === 'hold' || pickupModeOption.caseName === 'step_forward')
       ? pickupModeOption.caseName
       : 'tap';
+  const rhythmModeOption = useAppStore((state) => state.globalOptionValues.AssistRhythmMode);
+  const rhythmMode =
+    rhythmModeOption?.type === 'select' && rhythmModeOption.caseName === 'audio'
+      ? 'audio'
+      : 'vision';
   const { enabled: assistEnabled, status: assistStatus, error: assistError } =
     useExplorationStore();
   const isPage = variant === 'page';
@@ -136,13 +142,6 @@ export function ResidentAssistModal({
   const totalCount = ASSIST_ITEMS.length;
 
   if (!open) return null;
-
-  const handleSelectPickupMode = (mode: PickupMode) => {
-    useAppStore.getState().setGlobalOptionValue('AssistPickupMode', {
-      type: 'select',
-      caseName: mode,
-    });
-  };
 
   const handleToggleFeature = (feature: ExplorationFeature, next: boolean) => {
     const store = useAppStore.getState();
@@ -198,6 +197,7 @@ export function ResidentAssistModal({
     for (const feature of explorationFeatures) {
       store.setExplorationFeature(feature.key, feature.defaultValue);
     }
+    store.setGlobalOptionValue('AssistRhythmMode', { type: 'select', caseName: 'vision' });
   };
 
   const headerContent = isPage ? (
@@ -458,7 +458,11 @@ export function ResidentAssistModal({
                     const checked = !!explorationSettings[item.key];
                     const isLive = assistEnabled && checked;
                     const itemLabel = t(`residentAssist.features.${item.key}.label`);
-                    const itemHint = t(`residentAssist.features.${item.key}.hint`);
+                    const itemHint = item.key === 'AssistRhythm' && rhythmMode === 'audio'
+                      ? t('residentAssist.features.AssistRhythm.audioHint')
+                      : t(`residentAssist.features.${item.key}.hint`);
+                    const modes = item.key === 'AssistPickup' ? PICKUP_MODES
+                      : item.key === 'AssistRhythm' ? RHYTHM_MODES : null;
                     const totalRows = Math.ceil(items.length / 2);
                     const rowIndex = Math.floor(idx / 2);
                     const isLastRow = rowIndex === totalRows - 1;
@@ -527,35 +531,38 @@ export function ResidentAssistModal({
                             <p
                               className={clsx(
                                 'mt-0.5 text-xs leading-[18px] text-text-muted',
-                                isPage && 'line-clamp-2',
+                                isPage && item.key !== 'AssistRhythm' && 'line-clamp-2',
                               )}
                               title={itemHint}
                             >
                               {itemHint}
                             </p>
-                            {item.key === 'AssistPickup' && (
+                            {modes && (
                               <div
+                                role="group"
+                                aria-label={itemLabel}
                                 className="mt-2 flex flex-wrap gap-1.5"
                                 onClick={(event) => event.stopPropagation()}
                               >
-                                {PICKUP_MODES.map((mode) => {
-                                  const active = pickupMode === mode;
+                                {modes.map((mode) => {
+                                  const active = (item.key === 'AssistPickup' ? pickupMode : rhythmMode) === mode;
                                   return (
                                     <button
                                       key={mode}
                                       type="button"
-                                      onClick={(event) => {
-                                        event.stopPropagation();
-                                        handleSelectPickupMode(mode);
-                                      }}
+                                      aria-pressed={active}
+                                      disabled={item.key === 'AssistRhythm' && !checked}
+                                      onClick={() => useAppStore.getState().setGlobalOptionValue(
+                                        `${item.key}Mode`, { type: 'select', caseName: mode },
+                                      )}
                                       className={clsx(
-                                        'h-6 rounded-full border px-2.5 text-xs font-medium transition-colors',
+                                        'min-h-6 rounded-full border px-2.5 text-xs font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-60',
                                         active
                                           ? 'border-[var(--mp-selected-border)] bg-[var(--mp-accent-soft)] text-accent font-semibold'
-                                          : 'border-border bg-bg-canvas text-text-secondary hover:border-accent/40 hover:text-text-primary',
+                                          : 'border-border bg-bg-canvas text-text-secondary enabled:hover:border-accent/40 enabled:hover:text-text-primary',
                                       )}
                                     >
-                                      {t(`residentAssist.features.AssistPickupModes.${mode}`)}
+                                      {t(`residentAssist.features.${item.key}Modes.${mode}`)}
                                     </button>
                                   );
                                 })}
