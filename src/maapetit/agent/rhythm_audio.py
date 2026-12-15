@@ -188,6 +188,8 @@ class RhythmAudioReplay:
             if elapsed < minimum:
                 return None
             self.boundaries.clear()
+            if self.rounds:
+                return self._resync_after_gap(stamp, self.remember_time)
         expected = self._next_remember_time()
         if expected is not None:
             if stamp >= expected + 1.5 * self._bar_length():
@@ -195,13 +197,20 @@ class RhythmAudioReplay:
                 # a fresh prompt, discarding keys and timing from the gap.
                 self.boundaries.clear()
                 self.early_keys.clear()
-                return stamp
+                return self._resync_after_gap(stamp, expected)
             error = abs(stamp - expected)
             if error > .40:
                 return None
             if error > .055:
                 return expected
         return stamp
+
+    def _resync_after_gap(self, stamp: float, missed: float) -> float:
+        # A missing prompt may be followed by an early or late echo in the
+        # next demo. Apply the same jitter correction as an ordinary boundary
+        # only when the new prompt is close to one complete cycle later.
+        expected = missed + 2 * self._bar_length()
+        return expected if .055 < abs(stamp - expected) <= .40 else stamp
 
     def _record_key(self, cue: AudioCue) -> None:
         # Sustained high notes in the music may resemble a weak W. A weak

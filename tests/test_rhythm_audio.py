@@ -80,6 +80,19 @@ class TestReplay(unittest.TestCase):
                 self.assertEqual(state.rounds, 2)
                 self.assertEqual(state.avg_demo_sec, 2)
 
+    def test_missed_prompt_followed_by_shifted_remember_recovers_next_bar(self):
+        for missing, shift in [("dance", -.26), ("remember", .27)]:
+            with self.subTest(missing=missing):
+                state = RhythmAudioReplay()
+                for t, kind in [(0, "remember"), (.35, "A"), (2, "dance"),
+                                (4, "remember"), (4.4, "D"), (6, "dance"),
+                                (8 + shift, "remember"), (8.4, "W"), (10, "dance")]:
+                    if t in (4, 6) and kind == missing:
+                        continue
+                    state.accept(AudioCue(t, kind, .95))
+                self.assertEqual(state.rounds, 2)
+                self.assertEqual(list(state.pending), [(10.4, "W")])
+
     def test_lost_first_dance_in_fast_song(self):
         state = RhythmAudioReplay()
         for timestamp, kind in [(0, "remember"), (.4, "A"), (1.8, "A"),
