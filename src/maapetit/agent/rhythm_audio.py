@@ -130,6 +130,8 @@ class RhythmAudioReplay:
         self.opening_ticks: deque[float] = deque(maxlen=3)
         self.total_demo_sec = 0.0
         self.first_bar_sec = 0.0
+        self.last_dance: float | None = None
+        self.cycles: deque[float] = deque(maxlen=5)
         self.remember_time: float | None = None
         self.dance_time: float | None = None
         self.notes: list[tuple[float, str]] = []
@@ -306,8 +308,16 @@ class RhythmAudioReplay:
             duration = t - self.remember_time
             if not .85 <= duration <= 7.0:
                 return
-            if self.rounds and abs(duration - self._bar_length()) > .20:
-                return
+            if self.last_dance is not None:
+                # Compare like prompts to avoid accumulating timing errors
+                # when a missed bar is followed by a shifted remember cue.
+                cycle = median(self.cycles) if self.cycles else self.first_bar_sec + self._bar_length()
+                elapsed = t - self.last_dance
+                spans = max(1, round(elapsed / cycle))
+                if abs(duration - self._bar_length()) > .40 or abs(elapsed - spans * cycle) > 0.2:
+                    return
+                self.cycles.append(elapsed / spans)
+            self.last_dance = t
             opening_delay = self._opening_delay(duration)
             if not self.rounds:
                 self.first_bar_sec = duration + opening_delay

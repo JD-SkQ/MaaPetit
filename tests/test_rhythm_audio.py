@@ -93,6 +93,15 @@ class TestReplay(unittest.TestCase):
                 self.assertEqual(state.rounds, 2)
                 self.assertEqual(list(state.pending), [(10.4, "W")])
 
+    def test_previous_dance_cycle_rejects_early_echo_after_missed_prompt(self):
+        state = RhythmAudioReplay()
+        for t, kind in [(0, "remember"), (2, "dance"), (3.95, "remember"), (6, "dance"),
+                        (11.9, "remember"), (12.25, "D"), (13.73, "dance"), (14, "dance")]:
+            state.accept(AudioCue(t, kind, .95))
+        self.assertEqual(state.rounds, 3)
+        self.assertEqual(state.dance_time, 14)
+        self.assertEqual([k for _, k in state.pending], ["D"])
+
     def test_lost_first_dance_in_fast_song(self):
         state = RhythmAudioReplay()
         for timestamp, kind in [(0, "remember"), (.4, "A"), (1.8, "A"),
